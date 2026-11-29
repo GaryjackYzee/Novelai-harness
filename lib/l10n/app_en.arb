@@ -2815,5 +2815,12 @@
   "libraryPreviewAddedToReference": "Preview added to Precise Reference",
   "libraryAttachCurrentReferences": "Attach current references",
   "libraryApplySavedReferences": "Apply saved references",
-  "libraryReferencesAttached": "Current references attached to combo"
+  "libraryReferencesAttached": "Current references attached to combo",
+  "libraryNewCategory": "New category",
+  "libraryCategoryName": "Category name",
+  "libraryManageCategories": "Manage custom categories",
+  "libraryNoCustomCategories": "No custom categories yet",
+  "promptsClearMainAndCharacters": "Clear prompt & characters",
+  "settingsClearCharactersOnPromptClear": "Delete character entries when clearing prompt",
+  "settingsClearCharactersOnPromptClearHint": "On: clear removes all characters. Off: only clears character captions."
 }

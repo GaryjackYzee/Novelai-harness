@@ -289,6 +289,9 @@ class AppConfig {
   /// 每个模型上次选择的思考强度，键为 providerId/modelId。
   final Map<String, String> thinkingEfforts;
 
+  /// 一键清空主提示词时是否删除角色条目；关闭则只清空 caption。
+  final bool clearCharactersOnPromptClear;
+
   /// 生图预计消耗低于该 Anlas 时，Agent 无需用户确认。0 = 总是确认。
   final int agentAutoApproveAnlas;
 
@@ -422,6 +425,7 @@ class AppConfig {
     this.agentBackgroundCompaction = true,
     this.agentPersistentImages = false,
     this.thinkingEfforts = const {},
+    this.clearCharactersOnPromptClear = true,
     this.agentAutoApproveAnlas = 0,
     this.sessionMaxCount = 300,
     this.sessionRetentionDays = 90,
@@ -505,6 +509,7 @@ class AppConfig {
     bool? agentBackgroundCompaction,
     bool? agentPersistentImages,
     Map<String, String>? thinkingEfforts,
+    bool? clearCharactersOnPromptClear,
     int? agentAutoApproveAnlas,
     int? sessionMaxCount,
     int? sessionRetentionDays,
@@ -600,6 +605,8 @@ class AppConfig {
       agentPersistentImages:
           agentPersistentImages ?? this.agentPersistentImages,
       thinkingEfforts: thinkingEfforts ?? this.thinkingEfforts,
+      clearCharactersOnPromptClear:
+          clearCharactersOnPromptClear ?? this.clearCharactersOnPromptClear,
       agentAutoApproveAnlas:
           agentAutoApproveAnlas ?? this.agentAutoApproveAnlas,
       sessionMaxCount: sessionMaxCount ?? this.sessionMaxCount,
@@ -788,6 +795,8 @@ class ConfigService {
   static const String _keySessionRetentionDays =
       'novelai_session_retention_days';
   static const String _keyThinkingEfforts = 'novelai_thinking_efforts';
+  static const String _keyClearCharactersOnPromptClear =
+      'novelai_clear_characters_on_prompt_clear';
 
   static Map<String, String> _decodeThinkingEfforts(String? raw) {
     if (raw == null || raw.isEmpty) return const {};
@@ -1218,6 +1227,8 @@ class ConfigService {
           prefs.getBool(_keyAgentBackgroundCompaction) ?? true,
       agentPersistentImages: prefs.getBool(_keyAgentPersistentImages) ?? false,
       thinkingEfforts: _decodeThinkingEfforts(prefs.getString(_keyThinkingEfforts)),
+      clearCharactersOnPromptClear:
+          prefs.getBool(_keyClearCharactersOnPromptClear) ?? true,
       agentAutoApproveAnlas: prefs.getInt(_keyAgentAutoApproveAnlas) ?? 0,
       sessionMaxCount: prefs.getInt(_keySessionMaxCount) ?? 300,
       sessionRetentionDays: prefs.getInt(_keySessionRetentionDays) ?? 90,
@@ -1342,6 +1353,8 @@ class ConfigService {
       _keyAgentBackgroundCompaction: config.agentBackgroundCompaction,
       _keyAgentPersistentImages: config.agentPersistentImages,
       _keyThinkingEfforts: jsonEncode(config.thinkingEfforts),
+      _keyClearCharactersOnPromptClear:
+          config.clearCharactersOnPromptClear,
       _keyAgentAutoApproveAnlas: config.agentAutoApproveAnlas,
       _keySessionMaxCount: config.sessionMaxCount,
       _keySessionRetentionDays: config.sessionRetentionDays,

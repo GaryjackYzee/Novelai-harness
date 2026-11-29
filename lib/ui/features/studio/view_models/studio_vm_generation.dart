@@ -707,6 +707,28 @@ mixin _StudioGenerationMixin on _StudioCore {
     updateParams(_params.copyWith(referenceImages: list));
   }
 
+  /// 一键清空主正向/负向提示词，并删除全部角色条目，保留风格词缀与参考图。
+  void clearMainPromptAndCharacters() {
+    updateParams(
+      _params.copyWith(
+        prompt: '',
+        negativePrompt: '',
+        characterPrompts: _config.clearCharactersOnPromptClear
+            ? const []
+            : _params.characterPrompts
+                  .map(
+                    (character) => character.copyWith(
+                      prompt: '',
+                      negativePrompt: '',
+                    ),
+                  )
+                  .toList(growable: false),
+      ),
+    );
+    _selectedCharacterId = null;
+    _isEditingCharacterPositions = false;
+  }
+
   @override
   void clearReferenceImages() {
     updateParams(_params.copyWith(clearReferenceImages: true));

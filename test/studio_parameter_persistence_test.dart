@@ -396,4 +396,39 @@ void main() {
     expect(saved.generation.scale, 7.8);
     expect(tester.takeException(), isNull);
   });
+
+  test('clear main prompt and characters clears prompt, negative and character entries', () {
+    final vm = createViewModel();
+    vm.updateParams(
+      _generation.copyWith(
+        prompt: '1girl',
+        negativePrompt: 'bad',
+        characterPrompts: const [
+          NaiCharacterPrompt(id: 'c1', name: 'A', prompt: 'a', negativePrompt: 'na'),
+        ],
+      ),
+    );
+    vm.clearMainPromptAndCharacters();
+    expect(vm.params.prompt, isEmpty);
+    expect(vm.params.negativePrompt, isEmpty);
+    expect(vm.params.characterPrompts, isEmpty);
+  });
+
+  test('clear prompt keeps character entries when setting is disabled', () async {
+    final vm = createViewModel();
+    await vm.updateConfig(
+      vm.config.copyWith(clearCharactersOnPromptClear: false),
+    );
+    vm.updateParams(
+      _generation.copyWith(
+        characterPrompts: const [
+          NaiCharacterPrompt(id: 'c1', name: 'A', prompt: 'a', negativePrompt: 'na'),
+        ],
+      ),
+    );
+    vm.clearMainPromptAndCharacters();
+    expect(vm.params.characterPrompts, hasLength(1));
+    expect(vm.params.characterPrompts.single.prompt, isEmpty);
+    expect(vm.params.characterPrompts.single.negativePrompt, isEmpty);
+  });
 }

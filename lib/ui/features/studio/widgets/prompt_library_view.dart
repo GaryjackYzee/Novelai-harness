@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
+import 'package:shared_preferences/shared_preferences.dart';
 import '../../../../data/models/prompt_library_models.dart';
 import '../../../../data/models/prompt_library_sync_models.dart';
 import '../../../../data/services/prompt_image_probe.dart';
@@ -63,10 +65,14 @@ class _PromptLibraryViewState extends State<PromptLibraryView> {
   static const String _anyTagCategory = '__any_tag__';
 
   String _selectedCategory = '全部';
+  static const String _newCategoryValue = '__new_category__';
+  static const String _categoryPrefsKey = 'novelai_prompt_custom_categories';
+  Set<String> _customCategories = {};
   String _searchQuery = '';
 
   // 派生状态缓存：避免每次 build 对全量词库重复统计与过滤
   List<PromptComboEntry>? _cachedSourceEntries;
+  String _cachedCustomCategorySignature = '';
   String? _cachedCategoryFilter;
   String? _cachedQueryFilter;
   List<String> _cachedCategories = const [];
@@ -79,6 +85,58 @@ class _PromptLibraryViewState extends State<PromptLibraryView> {
     _gridScrollController = SmoothWheelScrollController()
       ..addListener(_onGridScrolled);
     _searchController.addListener(_onSearchControllerChanged);
+    _loadCustomCategories();
+  }
+
+  Future<void> _loadCustomCategories() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getStringList(_categoryPrefsKey) ?? const [];
+      if (!mounted) return;
+      setState(() => _customCategories = saved.toSet());
+    } on Object {
+      // best-effort
+    }
+  }
+
+  Future<void> _createCategory(BuildContext context) async {
+    final controller = TextEditingController();
+    final value = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(context.l10n.libraryNewCategory),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          decoration: InputDecoration(labelText: context.l10n.libraryCategoryName),
+          onSubmitted: (text) => Navigator.of(context).pop(text.trim()),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: Text(context.l10n.cancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(controller.text.trim()),
+            child: Text(context.l10n.save),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    final name = value?.trim() ?? '';
+    if (name.isEmpty) return;
+    final next = {..._customCategories, name};
+    setState(() {
+      _customCategories = next;
+      _selectedCategory = name;
+    });
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList(_categoryPrefsKey, next.toList());
+    } on Object {
+      // best-effort
+    }
   }
 
   void _onGridScrolled() {
@@ -108,9 +166,16 @@ class _PromptLibraryViewState extends State<PromptLibraryView> {
 
   void _ensureDerivedData(List<PromptComboEntry> entries) {
     final entriesChanged = !identical(_cachedSourceEntries, entries);
-    if (entriesChanged) {
+    final customSignature = (_customCategories.toList()..sort()).join('\u0001');
+    final customChanged =
+        customSignature != _cachedCustomCategorySignature;
+    if (entriesChanged || customChanged) {
       final counts = <String, int>{'全部': entries.length};
-      final catSet = <String>{'全部', ...PromptComboCategories.defaults};
+      final catSet = <String>{
+      '全部',
+      ...PromptComboCategories.defaults,
+      ..._customCategories,
+    };
       for (final entry in entries) {
         final cat = entry.category.trim();
         if (cat.isNotEmpty) {
@@ -120,6 +185,7 @@ class _PromptLibraryViewState extends State<PromptLibraryView> {
       }
       _cachedCategories = catSet.toList(growable: false);
       _cachedCategoryCounts = counts;
+      _cachedCustomCategorySignature = customSignature;
     }
 
     if (entriesChanged ||
@@ -640,6 +706,10 @@ class _PromptLibraryViewState extends State<PromptLibraryView> {
                 : const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
             selectedValue: _selectedCategory,
             onValueChanged: (cat) {
+              if (cat == _newCategoryValue) {
+                _createCategory(context);
+                return;
+              }
               if (cat == _anyTagCategory) {
                 _openAnyTagPicker(context);
                 return;
@@ -666,6 +736,12 @@ class _PromptLibraryViewState extends State<PromptLibraryView> {
                 label: l10n.libraryAnyTag,
                 tooltip: l10n.libraryAnyTagTooltip,
                 icon: Icons.travel_explore_rounded,
+              ),
+              AppSegmentedItem<String>(
+                value: _newCategoryValue,
+                label: l10n.libraryNewCategory,
+                tooltip: l10n.libraryNewCategory,
+                icon: Icons.add_rounded,
               ),
             ],
           ),
@@ -719,6 +795,59 @@ class _PromptLibraryViewState extends State<PromptLibraryView> {
   }
 
   /// 统一 Notion 风格管理弹出菜单 (导出 / 导入 / 云同步设置与恢复)
+  Future<void> _manageCategories(BuildContext context) async {
+    final categories = (_customCategories.toList()..sort());
+    final removed = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(context.l10n.libraryManageCategories),
+        content: SizedBox(
+          width: 320,
+          child: categories.isEmpty
+              ? Text(context.l10n.libraryNoCustomCategories)
+              : ListView(
+                  shrinkWrap: true,
+                  children: [
+                    for (final category in categories)
+                      ListTile(
+                        title: Text(category),
+                        trailing: IconButton(
+                          icon: const Icon(Icons.delete_outline, size: 18),
+                          onPressed: () =>
+                              Navigator.of(context).pop(category),
+                        ),
+                      ),
+                  ],
+                ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: Text(context.l10n.close),
+          ),
+        ],
+      ),
+    );
+    if (removed == null || removed.isEmpty) return;
+    final next = _customCategories.where((item) => item != removed).toSet();
+    setState(() {
+      _customCategories = next;
+      if (_selectedCategory == removed) _selectedCategory = '全部';
+    });
+    final entries = widget.viewModel.promptLibraryEntries
+        .where((entry) => entry.category == removed);
+    for (final entry in entries) {
+      await widget.viewModel.updatePromptCombo(
+        entry.copyWith(
+          category: PromptComboCategories.other,
+          updatedAt: DateTime.now(),
+        ),
+      );
+    }
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList(_categoryPrefsKey, next.toList());
+  }
+
   Widget _buildManageMenu(BuildContext context, {required bool compact}) {
     final l10n = context.l10n;
 
@@ -739,6 +868,11 @@ class _PromptLibraryViewState extends State<PromptLibraryView> {
               context,
               viewModel: widget.viewModel,
             ),
+          ),
+          ContextMenuItem(
+            icon: Icons.category_outlined,
+            label: l10n.libraryManageCategories,
+            onTap: () => _manageCategories(context),
           ),
           const ContextMenuDivider(),
           ContextMenuItem(
@@ -1110,7 +1244,11 @@ class _PromptLibraryViewState extends State<PromptLibraryView> {
       actionIcon: isCompletelyEmpty ? Icons.add : Icons.refresh,
       onActionPressed: () {
         if (isCompletelyEmpty) {
-          PromptComboEditDialog.show(context, viewModel: widget.viewModel);
+          PromptComboEditDialog.show(
+      context,
+      viewModel: widget.viewModel,
+      customCategories: _customCategories.toList(),
+    );
         } else {
           setState(() {
             _searchController.clear();

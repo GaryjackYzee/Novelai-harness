@@ -194,6 +194,10 @@ class _PromptsPageState extends State<PromptsPage> {
           c.setHighlightOptions(categoryColors: showCategoryColors);
         }
 
+        final hasClearableMain =
+            widget.viewModel.params.prompt.trim().isNotEmpty ||
+            widget.viewModel.params.negativePrompt.trim().isNotEmpty ||
+            widget.viewModel.params.characterPrompts.isNotEmpty;
         return ListView(
           padding: const EdgeInsets.all(16),
           children: [
@@ -206,6 +210,22 @@ class _PromptsPageState extends State<PromptsPage> {
                     subtitle: l10n.promptsPageSubtitle,
                   ),
                 ),
+                AppIconButton(
+                  key: const ValueKey('prompts_clear_main_and_characters'),
+                  icon: Icons.clear_all_rounded,
+                  size: 30,
+                  iconSize: 16,
+                  tooltip: context.l10n.promptsClearMainAndCharacters,
+                  variant: AppIconButtonVariant.ghost,
+                  onPressed: hasClearableMain
+                      ? () {
+                          _promptController.clear();
+                          _negativeController.clear();
+                          widget.viewModel.clearMainPromptAndCharacters();
+                        }
+                      : null,
+                ),
+                const SizedBox(width: 4),
                 // 本地 fork：WD14 在线反推快捷入口
                 TextButton.icon(
                   onPressed: () => showDialog<void>(

@@ -23,12 +23,14 @@ class PromptComboEditDialog extends StatefulWidget {
   final StudioViewModel viewModel;
   final PromptComboEntry? initialEntry;
   final String? initialCategory;
+  final List<String> customCategories;
 
   const PromptComboEditDialog({
     super.key,
     required this.viewModel,
     this.initialEntry,
     this.initialCategory,
+    this.customCategories = const [],
   });
 
   static Future<void> show(
@@ -36,6 +38,7 @@ class PromptComboEditDialog extends StatefulWidget {
     required StudioViewModel viewModel,
     PromptComboEntry? initialEntry,
     String? initialCategory,
+    List<String> customCategories = const [],
   }) {
     return showAppModalDialog<void>(
       context: context,
@@ -45,6 +48,7 @@ class PromptComboEditDialog extends StatefulWidget {
         viewModel: viewModel,
         initialEntry: initialEntry,
         initialCategory: initialCategory,
+        customCategories: customCategories,
       ),
     );
   }
@@ -1051,7 +1055,14 @@ class _PromptComboEditDialogState extends State<PromptComboEditDialog> {
   Widget _buildCategoryChips(BuildContext context) {
     final colors = context.colors;
     final l10n = context.l10n;
-    final options = [...PromptComboCategories.defaults, _customCategorySentinel];
+    final options = <String>[
+      ...PromptComboCategories.defaults,
+      for (final category in widget.customCategories)
+        if (category.trim().isNotEmpty &&
+            !PromptComboCategories.defaults.contains(category.trim()))
+          category.trim(),
+      _customCategorySentinel,
+    ];
 
     return Wrap(
       spacing: 6,

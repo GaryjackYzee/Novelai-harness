@@ -5334,4 +5334,27 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get libraryReferencesAttached =>
       'Current references attached to combo';
+
+  @override
+  String get libraryNewCategory => 'New category';
+
+  @override
+  String get libraryCategoryName => 'Category name';
+
+  @override
+  String get libraryManageCategories => 'Manage custom categories';
+
+  @override
+  String get libraryNoCustomCategories => 'No custom categories yet';
+
+  @override
+  String get promptsClearMainAndCharacters => 'Clear prompt & characters';
+
+  @override
+  String get settingsClearCharactersOnPromptClear =>
+      'Delete character entries when clearing prompt';
+
+  @override
+  String get settingsClearCharactersOnPromptClearHint =>
+      'On: clear removes all characters. Off: only clears character captions.';
 }

@@ -9272,6 +9272,48 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'已将当前参考图绑定到词条'**
   String get libraryReferencesAttached;
+
+  /// No description provided for @libraryNewCategory.
+  ///
+  /// In zh, this message translates to:
+  /// **'自定义分类'**
+  String get libraryNewCategory;
+
+  /// No description provided for @libraryCategoryName.
+  ///
+  /// In zh, this message translates to:
+  /// **'分类名称'**
+  String get libraryCategoryName;
+
+  /// No description provided for @libraryManageCategories.
+  ///
+  /// In zh, this message translates to:
+  /// **'管理自定义分类'**
+  String get libraryManageCategories;
+
+  /// No description provided for @libraryNoCustomCategories.
+  ///
+  /// In zh, this message translates to:
+  /// **'还没有自定义分类'**
+  String get libraryNoCustomCategories;
+
+  /// No description provided for @promptsClearMainAndCharacters.
+  ///
+  /// In zh, this message translates to:
+  /// **'清空主提示词与角色'**
+  String get promptsClearMainAndCharacters;
+
+  /// No description provided for @settingsClearCharactersOnPromptClear.
+  ///
+  /// In zh, this message translates to:
+  /// **'清空主提示词时删除角色条目'**
+  String get settingsClearCharactersOnPromptClear;
+
+  /// No description provided for @settingsClearCharactersOnPromptClearHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'开启后一键清空会删除全部角色；关闭则只清空角色 caption'**
+  String get settingsClearCharactersOnPromptClearHint;
 }
 
 class _AppLocalizationsDelegate

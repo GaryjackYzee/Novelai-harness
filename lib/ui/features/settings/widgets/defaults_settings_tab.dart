@@ -23,6 +23,7 @@ class DefaultsSettingsDraft {
       backgroundCompaction = config.agentBackgroundCompaction,
       persistentImages = config.agentPersistentImages,
       autoApproveAnlas = config.agentAutoApproveAnlas,
+      clearCharactersOnPromptClear = config.clearCharactersOnPromptClear,
       // 本地 fork：会话管理上限与保留天数
       sessionMaxCount = config.sessionMaxCount,
       sessionRetentionDays = config.sessionRetentionDays,
@@ -41,6 +42,7 @@ class DefaultsSettingsDraft {
   bool backgroundCompaction;
   bool persistentImages;
   int autoApproveAnlas;
+  bool clearCharactersOnPromptClear;
   // 本地 fork：会话管理上限与保留天数
   int sessionMaxCount;
   int sessionRetentionDays;
@@ -252,6 +254,15 @@ class _DefaultsSettingsTabState extends State<DefaultsSettingsTab> {
               min: 0,
               max: 500,
               onChanged: (v) => setState(() => _draft.autoApproveAnlas = v),
+            ),
+          ),
+          AppSettingTile(
+            title: l10n.settingsClearCharactersOnPromptClear,
+            subtitle: l10n.settingsClearCharactersOnPromptClearHint,
+            control: Switch(
+              value: _draft.clearCharactersOnPromptClear,
+              onChanged: (v) =>
+                  setState(() => _draft.clearCharactersOnPromptClear = v),
             ),
           ),
         ],

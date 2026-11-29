@@ -2815,5 +2815,12 @@
   "libraryPreviewAddedToReference": "已将展示图加入精准参考",
   "libraryAttachCurrentReferences": "保存当前参考到词条",
   "libraryApplySavedReferences": "应用词条参考图",
-  "libraryReferencesAttached": "已将当前参考图绑定到词条"
+  "libraryReferencesAttached": "已将当前参考图绑定到词条",
+  "libraryNewCategory": "自定义分类",
+  "libraryCategoryName": "分类名称",
+  "libraryManageCategories": "管理自定义分类",
+  "libraryNoCustomCategories": "还没有自定义分类",
+  "promptsClearMainAndCharacters": "清空主提示词与角色",
+  "settingsClearCharactersOnPromptClear": "清空主提示词时删除角色条目",
+  "settingsClearCharactersOnPromptClearHint": "开启后一键清空会删除全部角色；关闭则只清空角色 caption"
 }

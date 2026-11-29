@@ -5022,4 +5022,26 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get libraryReferencesAttached => '已将当前参考图绑定到词条';
+
+  @override
+  String get libraryNewCategory => '自定义分类';
+
+  @override
+  String get libraryCategoryName => '分类名称';
+
+  @override
+  String get libraryManageCategories => '管理自定义分类';
+
+  @override
+  String get libraryNoCustomCategories => '还没有自定义分类';
+
+  @override
+  String get promptsClearMainAndCharacters => '清空主提示词与角色';
+
+  @override
+  String get settingsClearCharactersOnPromptClear => '清空主提示词时删除角色条目';
+
+  @override
+  String get settingsClearCharactersOnPromptClearHint =>
+      '开启后一键清空会删除全部角色；关闭则只清空角色 caption';
 }
