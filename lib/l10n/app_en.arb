@@ -2822,5 +2822,8 @@
   "libraryNoCustomCategories": "No custom categories yet",
   "promptsClearMainAndCharacters": "Clear prompt & characters",
   "settingsClearCharactersOnPromptClear": "Delete character entries when clearing prompt",
-  "settingsClearCharactersOnPromptClearHint": "On: clear removes all characters. Off: only clears character captions."
+  "settingsClearCharactersOnPromptClearHint": "On: clear removes all characters. Off: only clears character captions.",
+  "affixStyleSearchHint": "Search style presets (Chinese / pinyin / initials)",
+  "affixStyleSearchEmpty": "No matching style presets",
+  "affixStyleKeyboardHint": "↑↓ select · Enter apply · Esc close"
 }

@@ -5044,4 +5044,13 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String get settingsClearCharactersOnPromptClearHint =>
       '开启后一键清空会删除全部角色；关闭则只清空角色 caption';
+
+  @override
+  String get affixStyleSearchHint => '搜索画风串（汉字/拼音/首字母）';
+
+  @override
+  String get affixStyleSearchEmpty => '没有匹配的画风串';
+
+  @override
+  String get affixStyleKeyboardHint => '↑↓ 选择 · Enter 应用 · Esc 关闭';
 }

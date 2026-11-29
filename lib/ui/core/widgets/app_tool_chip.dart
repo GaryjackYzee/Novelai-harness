@@ -59,6 +59,9 @@ class AppToolChip extends StatefulWidget {
   /// 可选描边颜色 (未选中态使用此描边；选中态自动匹配主色)
   final Color? borderColor;
 
+  /// 未选中状态的前景/图标颜色。
+  final Color? foregroundColor;
+
   /// 悬浮提示文案
   final String? tooltip;
 
@@ -76,6 +79,7 @@ class AppToolChip extends StatefulWidget {
     this.height,
     this.unselectedBackgroundColor,
     this.borderColor,
+    this.foregroundColor,
     this.tooltip,
   });
 
@@ -129,11 +133,15 @@ class _AppToolChipState extends State<AppToolChip> {
       AppToolChipVariant.filled =>
         isSelected
             ? colors.onPrimary
-            : (isEnabled ? colors.textPrimary : colors.textMuted),
+            : (isEnabled
+                  ? (widget.foregroundColor ?? colors.textPrimary)
+                  : colors.textMuted),
       AppToolChipVariant.tinted =>
         isSelected
             ? colors.primary
-            : (isEnabled ? colors.textPrimary : colors.textMuted),
+            : (isEnabled
+                  ? (widget.foregroundColor ?? colors.textPrimary)
+                  : colors.textMuted),
     };
 
     final reduceMotion = AppMotion.shouldReduceMotion(context);

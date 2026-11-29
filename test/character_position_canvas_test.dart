@@ -35,15 +35,10 @@ void main() {
 
       // 3. 打开「添加角色」下拉菜单并添加两个女角色
       for (var i = 0; i < 2; i++) {
-        final addMenuBtn = find.text('添加角色');
-        expect(addMenuBtn, findsOneWidget);
-        await tester.ensureVisible(addMenuBtn);
-        await tester.pumpAndSettle();
-        await tester.tap(addMenuBtn);
-        await tester.pumpAndSettle();
-
         final femaleOption = find.text('女');
         expect(femaleOption, findsOneWidget);
+        await tester.ensureVisible(femaleOption);
+        await tester.pumpAndSettle();
         await tester.tap(femaleOption);
         await tester.pumpAndSettle();
       }

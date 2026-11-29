@@ -43,7 +43,7 @@ void main() {
         stylePositive: 'painterly',
         styleNegative: 'flat color',
       );
-      expect(params.effectivePrompt, contains('painterly'));
+      expect(params.effectivePrompt, startsWith('painterly'));
       expect(params.effectiveNegativePrompt, contains('flat color'));
       expect('${params.toApiPayload()}', contains('painterly'));
     });
@@ -134,5 +134,35 @@ void main() {
     final chars = caption['char_captions'] as List<dynamic>;
     expect(chars.toString(), isNot(contains('privatechar')));
     expect(chars.toString(), contains('silver hair'));
+  });
+
+  group('画风串前缀顺序', () {
+    test('画风串在固定前缀与主提示词之前', () {
+      const params = NaiGenerationParams(
+        prompt: '1girl',
+        prefixPrompt: 'fixed prefix',
+        stylePositive: 'painterly',
+      );
+      expect(params.effectivePrompt, startsWith('painterly, fixed prefix, 1girl'));
+    });
+
+    test('V4 prompt-mix 只给第一段加画风串', () {
+      const params = NaiGenerationParams(
+        prompt: 'A | B | C',
+        stylePositive: 'painterly',
+      );
+      final prompt = params.effectivePrompt;
+      expect(prompt, startsWith('painterly, A'));
+      expect(prompt, contains('| B | C'));
+      expect(prompt.indexOf('painterly'), lessThan(prompt.indexOf('| B')));
+    });
+
+    test('空主提示词时画风串作为正向提示词', () {
+      const params = NaiGenerationParams(
+        prompt: '',
+        stylePositive: 'painterly',
+      );
+      expect(params.effectivePrompt, startsWith('painterly'));
+    });
   });
 }

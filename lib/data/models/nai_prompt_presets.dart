@@ -300,6 +300,40 @@ class NovelAiPromptText {
         .join(promptMixSeparator);
   }
 
+  /// 将画风串作为前缀加到基础提示词前。
+  /// V4+ 只加第一段 prompt-mix；V3 每段都加，保持与 applySuffix 一致。
+  static String applyPrefix(
+    String prompt,
+    String prefix, {
+    required bool isV4OrAbove,
+  }) {
+    final incoming = prefix.trim();
+    if (incoming.isEmpty) return prompt.trim();
+    final body = prompt.trim();
+    if (body.isEmpty) return incoming;
+
+    String join(String chunk) {
+      final trimmed = chunk.trim();
+      if (trimmed.isEmpty) return incoming;
+      if (incoming.endsWith(',')) return '$incoming $trimmed';
+      return '$incoming, $trimmed';
+    }
+
+    if (isV4OrAbove) {
+      final chunks = splitPromptMixChunks(prompt);
+      final raw = chunks[0];
+      final leading = raw.substring(0, raw.length - raw.trimLeft().length);
+      final trailing = raw.substring(raw.trimRight().length);
+      chunks[0] = leading + join(raw) + trailing;
+      return chunks.join(promptMixSeparator);
+    }
+
+    return prompt
+        .split(promptMixSeparator)
+        .map((chunk) => chunk.trim().isEmpty ? chunk : join(chunk))
+        .join(promptMixSeparator);
+  }
+
   /// 检查提示词是否包含 nsfw 标签 (含花括号/方括号修饰变体，大小写不敏感)
   static bool containsNsfwTag(String prompt) => _nsfwPattern.hasMatch(prompt);
 

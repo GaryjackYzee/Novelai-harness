@@ -5357,4 +5357,14 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get settingsClearCharactersOnPromptClearHint =>
       'On: clear removes all characters. Off: only clears character captions.';
+
+  @override
+  String get affixStyleSearchHint =>
+      'Search style presets (Chinese / pinyin / initials)';
+
+  @override
+  String get affixStyleSearchEmpty => 'No matching style presets';
+
+  @override
+  String get affixStyleKeyboardHint => '↑↓ select · Enter apply · Esc close';
 }

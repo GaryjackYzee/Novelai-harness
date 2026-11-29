@@ -1,9 +1,10 @@
+import 'dart:async';
 import 'dart:io';
-import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderEditable;
+import 'package:pinyin/pinyin.dart';
 import '../../../core/theme/app_motion.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../../../core/theme/theme_context_extensions.dart';
@@ -23,13 +24,6 @@ import '../view_models/studio_view_model.dart';
 import 'character_card_item.dart';
 import 'fixed_affixes_panel.dart';
 import 'prompt_combo_edit_dialog.dart';
-
-String _genderLabel(AppLocalizations l10n, NaiCharacterGender gender) =>
-    switch (gender) {
-      NaiCharacterGender.female => l10n.charPromptGenderFemale,
-      NaiCharacterGender.male => l10n.charPromptGenderMale,
-      NaiCharacterGender.other => l10n.charPromptGenderOther,
-    };
 
 /// 判断指针落点是否命中可编辑文本 (多角色/固定词缀输入框等)
 bool _pointerDownHitsEditableText(PointerDownEvent event) {
@@ -77,6 +71,8 @@ class PromptExtensionDeck extends StatefulWidget {
 }
 
 class _PromptExtensionDeckState extends State<PromptExtensionDeck> {
+  String? _newCharacterId;
+  Timer? _newCharacterTimer;
   int _activeTabIndex = 0; // 0: Character Prompts, 1: Fixed Affixes
   double _horizontalDragAccumulated = 0;
 
@@ -303,8 +299,61 @@ class _PromptExtensionDeckState extends State<PromptExtensionDeck> {
     if (!enabled) {
       return const _AddCharacterLimitChip();
     }
-    return _AddCharacterMenuButton(
-      onSelected: (gender) => viewModel.addCharacterPrompt(gender: gender),
+    final l10n = context.l10n;
+    final colors = context.colors;
+    Widget chip(NaiCharacterGender gender, IconData icon, String label, Color color) {
+      return AppToolChip(
+        icon: icon,
+        label: label,
+        tooltip: switch (gender) {
+          NaiCharacterGender.female => l10n.charPromptAddFemaleTooltip,
+          NaiCharacterGender.male => l10n.charPromptAddMaleTooltip,
+          NaiCharacterGender.other => l10n.charPromptAddOtherTooltip,
+        },
+        height: 28,
+        radius: 6,
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        unselectedBackgroundColor: colors.cardBackground,
+        borderColor: colors.borderDefault,
+        foregroundColor: color,
+        onTap: () {
+          viewModel.addCharacterPrompt(gender: gender);
+          final id = viewModel.selectedCharacterId;
+          if (id != null) {
+            setState(() => _newCharacterId = id);
+            _newCharacterTimer?.cancel();
+            _newCharacterTimer = Timer(const Duration(milliseconds: 900), () {
+              if (mounted) setState(() => _newCharacterId = null);
+            });
+          }
+        },
+      );
+    }
+
+    return Wrap(
+      spacing: 4,
+      runSpacing: 4,
+      alignment: WrapAlignment.end,
+      children: [
+        chip(
+          NaiCharacterGender.female,
+          Icons.female_rounded,
+          l10n.charPromptGenderFemale,
+          const Color(0xFFEC4899),
+        ),
+        chip(
+          NaiCharacterGender.male,
+          Icons.male_rounded,
+          l10n.charPromptGenderMale,
+          const Color(0xFF3B82F6),
+        ),
+        chip(
+          NaiCharacterGender.other,
+          Icons.transgender_rounded,
+          l10n.charPromptGenderOther,
+          const Color(0xFF8B5CF6),
+        ),
+      ],
     );
   }
 
@@ -443,6 +492,7 @@ class _PromptExtensionDeckState extends State<PromptExtensionDeck> {
             character: characters[i],
             index: i,
             enabledTotal: characters.where((c) => c.enabled).length,
+            isNewlyAdded: characters[i].id == _newCharacterId,
             viewModel: viewModel,
           ),
         ],
@@ -494,188 +544,6 @@ class _CanvasEditDeckButton extends StatelessWidget {
 }
 
 /// 合并后的添加角色下拉选项按钮 (点击弹出 女 / 男 / 其他 预设菜单)
-class _AddCharacterMenuButton extends StatefulWidget {
-  final ValueChanged<NaiCharacterGender> onSelected;
-
-  const _AddCharacterMenuButton({required this.onSelected});
-
-  @override
-  State<_AddCharacterMenuButton> createState() =>
-      _AddCharacterMenuButtonState();
-}
-
-class _AddCharacterMenuButtonState extends State<_AddCharacterMenuButton> {
-  bool _isOpen = false;
-
-  static Color _genderColor(NaiCharacterGender gender) => switch (gender) {
-    NaiCharacterGender.female => const Color(0xFFEC4899),
-    NaiCharacterGender.male => const Color(0xFF3B82F6),
-    NaiCharacterGender.other => const Color(0xFF8B5CF6),
-  };
-
-  static IconData _genderIcon(NaiCharacterGender gender) => switch (gender) {
-    NaiCharacterGender.female => Icons.female_rounded,
-    NaiCharacterGender.male => Icons.male_rounded,
-    NaiCharacterGender.other => Icons.transgender_rounded,
-  };
-
-  static String _genderTooltip(
-    AppLocalizations l10n,
-    NaiCharacterGender gender,
-  ) => switch (gender) {
-    NaiCharacterGender.female => l10n.charPromptAddFemaleTooltip,
-    NaiCharacterGender.male => l10n.charPromptAddMaleTooltip,
-    NaiCharacterGender.other => l10n.charPromptAddOtherTooltip,
-  };
-
-  Future<void> _openMenu(BuildContext triggerContext) async {
-    final l10n = context.l10n;
-    final renderBox = triggerContext.findRenderObject() as RenderBox?;
-    final triggerWidth = (renderBox != null && renderBox.hasSize)
-        ? renderBox.size.width
-        : 120.0;
-    final menuMinWidth = math.max(triggerWidth, 120.0);
-    final menuMaxWidth = math.max(triggerWidth, 180.0);
-
-    setState(() => _isOpen = true);
-    try {
-      final selected = await showAnchoredPopover<NaiCharacterGender>(
-        context: triggerContext,
-        preferAbove: false,
-        gap: 4,
-        minWidth: menuMinWidth,
-        maxWidth: menuMaxWidth,
-        builder: (popoverContext) {
-          final colors = popoverContext.colors;
-          return Padding(
-            padding: const EdgeInsets.all(6),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                for (final gender in NaiCharacterGender.values)
-                  Tooltip(
-                    message: _genderTooltip(l10n, gender),
-                    waitDuration: AppMotionDurations.verySlow,
-                    child: Material(
-                      color: Colors.transparent,
-                      borderRadius: BorderRadius.circular(8),
-                      clipBehavior: Clip.antiAlias,
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(8),
-                        onTap: () => Navigator.of(popoverContext).pop(gender),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 8,
-                          ),
-                          child: Row(
-                            children: [
-                              Icon(
-                                _genderIcon(gender),
-                                size: 15,
-                                color: _genderColor(gender),
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  _genderLabel(l10n, gender),
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w500,
-                                    color: colors.textPrimary,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          );
-        },
-      );
-      if (selected != null) {
-        widget.onSelected(selected);
-      }
-    } finally {
-      if (mounted) {
-        setState(() => _isOpen = false);
-      }
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    final l10n = context.l10n;
-    final chevronDuration = AppMotion.resolveDuration(
-      context,
-      AppMotionDurations.dropdownOpen,
-    );
-
-    return Material(
-      color: colors.cardBackground,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(6),
-        side: BorderSide(color: colors.borderDefault),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: Builder(
-        builder: (triggerContext) => InkWell(
-          onTap: () => _openMenu(triggerContext),
-          borderRadius: BorderRadius.circular(6),
-          child: Container(
-            height: 28,
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  Icons.person_add_alt_1_rounded,
-                  size: 14,
-                  color: colors.textMuted,
-                ),
-                const SizedBox(width: 4),
-                Text(
-                  l10n.charPromptAddCharacter,
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w500,
-                    color: colors.textPrimary,
-                  ),
-                ),
-                const SizedBox(width: 2),
-                TweenAnimationBuilder<double>(
-                  tween: Tween<double>(end: _isOpen ? -1.0 : 1.0),
-                  duration: chevronDuration,
-                  curve: AppMotionCurves.smoothOut,
-                  builder: (context, scaleY, child) {
-                    return Transform(
-                      alignment: Alignment.center,
-                      transform: Matrix4.diagonal3Values(1.0, scaleY, 1.0),
-                      child: child,
-                    );
-                  },
-                  child: Icon(
-                    Icons.keyboard_arrow_down_rounded,
-                    size: 16,
-                    color: colors.textMuted,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// 不支持或已达上限时的禁用芯片 (与添加角色按钮同尺寸同圆角)
 class _AddCharacterLimitChip extends StatelessWidget {
   const _AddCharacterLimitChip();
 
@@ -740,19 +608,9 @@ class _StyleLibraryPickerButton extends StatelessWidget {
             ),
           );
         }
-        return SingleChildScrollView(
-          padding: const EdgeInsets.all(6),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              for (final entry in styleEntries)
-                _StylePresetPopoverItem(
-                  entry: entry,
-                  onTap: () => Navigator.of(popoverContext).pop(entry),
-                ),
-            ],
-          ),
+        return _StylePresetSearchPopover(
+          entries: styleEntries,
+          onSelected: (entry) => Navigator.of(popoverContext).pop(entry),
         );
       },
     );
@@ -795,6 +653,132 @@ class _StyleLibraryPickerButton extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+}
+
+class _StylePresetSearchPopover extends StatefulWidget {
+  final List<PromptComboEntry> entries;
+  final ValueChanged<PromptComboEntry> onSelected;
+
+  const _StylePresetSearchPopover({
+    required this.entries,
+    required this.onSelected,
+  });
+
+  @override
+  State<_StylePresetSearchPopover> createState() =>
+      _StylePresetSearchPopoverState();
+}
+
+class _StylePresetSearchPopoverState extends State<_StylePresetSearchPopover> {
+  final TextEditingController _queryController = TextEditingController();
+  String _query = '';
+
+  @override
+  void dispose() {
+    _queryController.dispose();
+    super.dispose();
+  }
+
+  String _fold(String value) => value.toLowerCase().replaceAll(' ', '');
+
+  bool _matches(PromptComboEntry entry) {
+    final q = _fold(_query.trim());
+    if (q.isEmpty) return true;
+    final haystacks = <String>[
+      entry.title,
+      entry.prompt,
+      entry.negativePrompt,
+      entry.prefixPrompt,
+      entry.suffixPrompt,
+      entry.tags.join(' '),
+    ];
+    if (haystacks.any((text) => _fold(text).contains(q))) return true;
+    try {
+      final pinyin = PinyinHelper.getPinyin(
+        entry.title,
+        separator: '',
+      ).toLowerCase();
+      if (pinyin.contains(q)) return true;
+      final initials = PinyinHelper.getPinyin(
+        entry.title,
+        separator: ' ',
+      )
+          .split(' ')
+          .where((part) => part.isNotEmpty)
+          .map((part) => part[0])
+          .join()
+          .toLowerCase();
+      if (initials.contains(q)) return true;
+    } on Object {
+      // Non-Chinese titles may be impossible to convert.
+    }
+    return false;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final filtered = widget.entries.where(_matches).toList(growable: false);
+    return SizedBox(
+      width: 320,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(6, 6, 6, 4),
+            child: TextField(
+              controller: _queryController,
+              autofocus: true,
+              style: const TextStyle(fontSize: 12.5),
+              decoration: InputDecoration(
+                isDense: true,
+                hintText: context.l10n.affixStyleSearchHint,
+                prefixIcon: const Icon(Icons.search, size: 16),
+                suffixIcon: _query.isEmpty
+                    ? null
+                    : IconButton(
+                        icon: const Icon(Icons.close, size: 14),
+                        onPressed: () {
+                          _queryController.clear();
+                          setState(() => _query = '');
+                        },
+                      ),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(6),
+                ),
+              ),
+              onChanged: (value) => setState(() => _query = value),
+            ),
+          ),
+          Flexible(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(6, 0, 6, 6),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (filtered.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Text(
+                        context.l10n.affixStyleSearchEmpty,
+                        style: TextStyle(fontSize: 12, color: colors.textMuted),
+                      ),
+                    )
+                  else
+                    for (final entry in filtered)
+                      _StylePresetPopoverItem(
+                        entry: entry,
+                        onTap: () => widget.onSelected(entry),
+                      ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

@@ -21,6 +21,7 @@ import 'rich_prompt_text_controller.dart';
 class CharacterCardItem extends StatefulWidget {
   final NaiCharacterPrompt character;
   final int index;
+  final bool isNewlyAdded;
   final int enabledTotal;
   final StudioViewModel viewModel;
 
@@ -28,6 +29,7 @@ class CharacterCardItem extends StatefulWidget {
     super.key,
     required this.character,
     required this.index,
+    this.isNewlyAdded = false,
     required this.enabledTotal,
     required this.viewModel,
   });
@@ -162,6 +164,7 @@ class _CharacterCardItemState extends State<CharacterCardItem> {
     final isSelectedInCanvas =
         viewModel.isEditingCharacterPositions &&
         viewModel.selectedCharacterId == character.id;
+    final isHighlighted = isSelectedInCanvas || widget.isNewlyAdded;
 
     final animDuration = AppMotion.resolveDuration(
       context,
@@ -178,13 +181,22 @@ class _CharacterCardItemState extends State<CharacterCardItem> {
       foregroundDecoration: BoxDecoration(
         borderRadius: BorderRadius.circular(AppRadius.lg),
         border: Border.all(
-          color: isSelectedInCanvas
+          color: isHighlighted
               ? colors.primary
               : (character.enabled
                     ? colors.borderDefault
                     : colors.borderDefault.withValues(alpha: 0.5)),
-          width: isSelectedInCanvas ? 1.8 : 1.0,
+          width: isHighlighted ? 1.8 : 1.0,
         ),
+        boxShadow: widget.isNewlyAdded
+            ? [
+                BoxShadow(
+                  color: colors.primary.withValues(alpha: 0.25),
+                  blurRadius: 12,
+                  spreadRadius: 1,
+                ),
+              ]
+            : null,
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(AppRadius.lg - 1.0),
@@ -199,7 +211,7 @@ class _CharacterCardItemState extends State<CharacterCardItem> {
             AnimatedContainer(
               duration: animDuration,
               curve: AppMotionCurves.smoothOut,
-              color: isSelectedInCanvas
+              color: isHighlighted
                   ? colors.primaryTint.withValues(alpha: 0.45)
                   : colors.elevatedBackground,
               padding: const EdgeInsets.fromLTRB(10, 7, 8, 7),
@@ -213,16 +225,16 @@ class _CharacterCardItemState extends State<CharacterCardItem> {
                       AppBadge(
                         label: '${widget.index + 1}',
                         fontSize: 11,
-                        variant: isSelectedInCanvas
+                        variant: isHighlighted
                             ? AppBadgeVariant.primary
                             : AppBadgeVariant.neutral,
-                        customBackgroundColor: isSelectedInCanvas
+                        customBackgroundColor: isHighlighted
                             ? colors.primary
                             : null,
-                        customForegroundColor: isSelectedInCanvas
+                        customForegroundColor: isHighlighted
                             ? Colors.white
                             : null,
-                        customBorderColor: isSelectedInCanvas
+                        customBorderColor: isHighlighted
                             ? Colors.transparent
                             : null,
                       ),

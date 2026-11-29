@@ -1,5 +1,9 @@
+import 'dart:async';
+
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:pinyin/pinyin.dart';
 import '../../../../data/models/novelai_models.dart';
 import '../../../../data/services/prompt_token_counter_service.dart';
 import '../../../../l10n/app_localizations.dart';
@@ -1115,41 +1119,15 @@ class _StylePresetCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final presets = viewModel.stylePresets;
     final selected = viewModel.activeStylePreset;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         SectionHeader(l10n.styleCardTitle),
         const SizedBox(height: 6),
-        DropdownButtonFormField<String>(
-          initialValue:
-              viewModel.activeStylePresetId.isEmpty ? null : viewModel.activeStylePresetId,
-          decoration: InputDecoration(
-            isDense: true,
-            border: const OutlineInputBorder(),
-            hintText: l10n.styleSelectHint,
-          ),
-          items: [
-            DropdownMenuItem(
-              value: '',
-              child: Text(l10n.styleNone,
-                  style: const TextStyle(fontSize: 12)),
-            ),
-            for (final preset in presets)
-              DropdownMenuItem(
-                value: preset.id,
-                child: Text(preset.name, style: const TextStyle(fontSize: 12)),
-              ),
-          ],
-          onChanged: (id) {
-            if (id == null) return;
-            if (id.isEmpty) {
-              viewModel.clearStylePreset();
-            } else {
-              viewModel.selectStylePreset(id);
-            }
-          },
+        StylePresetComboBox(
+          key: ValueKey(viewModel.activeStylePresetId),
+          viewModel: viewModel,
         ),
         const SizedBox(height: 4),
         Row(
@@ -1197,6 +1175,324 @@ class _StylePresetCard extends StatelessWidget {
           ],
         ),
       ],
+    );
+  }
+}
+
+class StylePresetComboBox extends StatefulWidget {
+  final StudioViewModel viewModel;
+
+  const StylePresetComboBox({super.key, required this.viewModel});
+
+  @override
+  State<StylePresetComboBox> createState() => StylePresetComboBoxState();
+}
+
+class StylePresetComboBoxState extends State<StylePresetComboBox> {
+  final TextEditingController _controller = TextEditingController();
+  final FocusNode _focusNode = FocusNode();
+  final LayerLink _link = LayerLink();
+  final OverlayPortalController _overlay = OverlayPortalController();
+  final GlobalKey _fieldKey = GlobalKey();
+  final ScrollController _listController = ScrollController();
+  final Object _tapGroup = Object();
+  Timer? _debounce;
+  List<StylePreset> _filtered = const [];
+  String _query = '';
+  int _highlighted = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller.text = widget.viewModel.activeStylePreset?.name ?? '';
+    _filtered = widget.viewModel.stylePresets;
+    _focusNode.addListener(_onFocusChanged);
+    _focusNode.onKeyEvent = _onKeyEvent;
+  }
+
+  @override
+  void didUpdateWidget(covariant StylePresetComboBox oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final name = widget.viewModel.activeStylePreset?.name ?? '';
+    if (!_focusNode.hasFocus && _controller.text != name) {
+      _controller.text = name;
+    }
+  }
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    _focusNode.removeListener(_onFocusChanged);
+    _focusNode.dispose();
+    _controller.dispose();
+    _listController.dispose();
+    super.dispose();
+  }
+
+  KeyEventResult _onKeyEvent(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+      return KeyEventResult.ignored;
+    }
+    // 中文输入法组合期间方向键/回车属于候选词操作，不能拦截。
+    if (_controller.value.composing.isValid) {
+      return KeyEventResult.ignored;
+    }
+    if (event.logicalKey == LogicalKeyboardKey.escape) {
+      _overlay.hide();
+      _focusNode.unfocus();
+      return KeyEventResult.handled;
+    }
+    if (event.logicalKey == LogicalKeyboardKey.arrowDown ||
+        event.logicalKey == LogicalKeyboardKey.arrowUp ||
+        event.logicalKey == LogicalKeyboardKey.enter) {
+      _debounce?.cancel();
+      _rebuildFilter();
+    }
+    if (_filtered.isEmpty) return KeyEventResult.ignored;
+    if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
+      _moveHighlight(1);
+      return KeyEventResult.handled;
+    }
+    if (event.logicalKey == LogicalKeyboardKey.arrowUp) {
+      _moveHighlight(-1);
+      return KeyEventResult.handled;
+    }
+    if (event.logicalKey == LogicalKeyboardKey.enter) {
+      final typed = _controller.text.trim();
+      final exact = widget.viewModel.stylePresets
+          .where((preset) => preset.name.trim() == typed)
+          .firstOrNull;
+      _apply(exact ?? _filtered[_highlighted]);
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
+  void _onFocusChanged() {
+    if (_focusNode.hasFocus) {
+      _query = '';
+      _filtered = widget.viewModel.stylePresets;
+      _highlighted = 0;
+      _overlay.show();
+    } else {
+      _overlay.hide();
+      final current = widget.viewModel.activeStylePreset?.name ?? '';
+      if (_controller.text != current) _controller.text = current;
+    }
+  }
+
+  String _fold(String value) => value.toLowerCase().replaceAll(' ', '');
+
+  bool _matches(StylePreset preset) {
+    final q = _fold(_query.trim());
+    if (q.isEmpty) return true;
+    if (_fold(preset.name).contains(q)) return true;
+    try {
+      final pinyin = PinyinHelper.getPinyin(
+        preset.name,
+        separator: '',
+      ).toLowerCase();
+      if (pinyin.contains(q)) return true;
+      final initials = PinyinHelper.getPinyin(
+        preset.name,
+        separator: ' ',
+      )
+          .split(' ')
+          .where((part) => part.isNotEmpty)
+          .map((part) => part[0])
+          .join()
+          .toLowerCase();
+      return initials.contains(q);
+    } on Object {
+      return false;
+    }
+  }
+
+  void _rebuildFilter() {
+    final next = widget.viewModel.stylePresets.where(_matches).toList();
+    if (!mounted) return;
+    setState(() {
+      _filtered = next;
+      _highlighted = next.isEmpty
+          ? 0
+          : _highlighted.clamp(0, next.length - 1);
+    });
+  }
+
+  void _moveHighlight(int delta) {
+    if (_filtered.isEmpty) return;
+    setState(() {
+      _highlighted =
+          (_highlighted + delta + _filtered.length) % _filtered.length;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_listController.hasClients) return;
+      final target = (_highlighted * 44.0).clamp(
+        0.0,
+        _listController.position.maxScrollExtent,
+      );
+      _listController.animateTo(
+        target,
+        duration: const Duration(milliseconds: 100),
+        curve: Curves.easeOut,
+      );
+    });
+  }
+
+  void _onChanged(String value) {
+    _query = value;
+    if (!_overlay.isShowing) _overlay.show();
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 120), _rebuildFilter);
+    setState(() {});
+  }
+
+  void _apply(StylePreset preset) {
+    unawaited(widget.viewModel.selectStylePreset(preset.id));
+    _controller.text = preset.name;
+    _query = '';
+    _filtered = widget.viewModel.stylePresets;
+    _focusNode.unfocus();
+    _overlay.hide();
+  }
+
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final selected = widget.viewModel.activeStylePreset;
+    return TapRegion(
+      groupId: _tapGroup,
+      onTapOutside: (_) {
+        _overlay.hide();
+        _focusNode.unfocus();
+      },
+      child: CompositedTransformTarget(
+        link: _link,
+        child: OverlayPortal(
+          controller: _overlay,
+          overlayChildBuilder: (context) {
+            final colors = context.colors;
+            return CompositedTransformFollower(
+              link: _link,
+              targetAnchor: Alignment.bottomLeft,
+              followerAnchor: Alignment.topLeft,
+              offset: const Offset(0, 4),
+              child: Align(
+                alignment: Alignment.topLeft,
+                child: TapRegion(
+                  groupId: _tapGroup,
+                  child: Material(
+                    elevation: 8,
+                    borderRadius: BorderRadius.circular(6),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(
+                        maxHeight: 240,
+                        minWidth: 220,
+                        maxWidth: 340,
+                      ),
+                      child: _filtered.isEmpty
+                          ? Padding(
+                              padding: const EdgeInsets.all(12),
+                              child: Text(
+                                l10n.affixStyleSearchEmpty,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: colors.textMuted,
+                                ),
+                              ),
+                            )
+                          : Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Padding(
+                                  padding: const EdgeInsets.fromLTRB(
+                                    10,
+                                    6,
+                                    10,
+                                    2,
+                                  ),
+                                  child: Text(
+                                    l10n.affixStyleKeyboardHint,
+                                    style: TextStyle(
+                                      fontSize: 10.5,
+                                      color: colors.textMuted,
+                                    ),
+                                  ),
+                                ),
+                                Flexible(
+                                  child: ListView.builder(
+                                    controller: _listController,
+                                    itemExtent: 44,
+                                    key: const ValueKey('style_preset_options'),
+                                    shrinkWrap: true,
+                                    itemCount: _filtered.length,
+                                    itemBuilder: (context, index) {
+                                      final preset = _filtered[index];
+                                      final isHighlighted =
+                                          index == _highlighted;
+                                      final isSelected =
+                                          selected?.id == preset.id;
+                                      return ListTile(
+                                        dense: true,
+                                        selected: isHighlighted,
+                                        selectedTileColor: colors.primaryTint,
+                                        title: Text(
+                                          preset.name,
+                                          style: const TextStyle(fontSize: 12),
+                                        ),
+                                        trailing: isSelected
+                                            ? Icon(
+                                                Icons.check,
+                                                size: 14,
+                                                color: colors.primary,
+                                              )
+                                            : null,
+                                        onTap: () => _apply(preset),
+                                      );
+                                    },
+                                  ),
+                                ),
+                              ],
+                            ),
+                    ),
+                  ),
+                ),
+              ),
+            );
+          },
+          child: TextFormField(
+            key: _fieldKey,
+            controller: _controller,
+            focusNode: _focusNode,
+            style: const TextStyle(fontSize: 12),
+            decoration: InputDecoration(
+              isDense: true,
+              border: const OutlineInputBorder(),
+              hintText: l10n.styleSelectHint,
+              suffixIcon: selected == null
+                  ? null
+                  : IconButton(
+                      tooltip: l10n.styleNone,
+                      icon: const Icon(Icons.close, size: 16),
+                      onPressed: () {
+                        _controller.clear();
+                        widget.viewModel.clearStylePreset();
+                        _query = '';
+                        _filtered = widget.viewModel.stylePresets;
+                        _overlay.hide();
+                        _focusNode.unfocus();
+                      },
+                    ),
+            ),
+            onTapOutside: (_) {},
+            onChanged: _onChanged,
+            onTap: () {
+              if (!_overlay.isShowing) _overlay.show();
+            },
+          ),
+        ),
+      ),
     );
   }
 }

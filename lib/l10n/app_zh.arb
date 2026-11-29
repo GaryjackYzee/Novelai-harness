@@ -2822,5 +2822,8 @@
   "libraryNoCustomCategories": "还没有自定义分类",
   "promptsClearMainAndCharacters": "清空主提示词与角色",
   "settingsClearCharactersOnPromptClear": "清空主提示词时删除角色条目",
-  "settingsClearCharactersOnPromptClearHint": "开启后一键清空会删除全部角色；关闭则只清空角色 caption"
+  "settingsClearCharactersOnPromptClearHint": "开启后一键清空会删除全部角色；关闭则只清空角色 caption",
+  "affixStyleSearchHint": "搜索画风串（汉字/拼音/首字母）",
+  "affixStyleSearchEmpty": "没有匹配的画风串",
+  "affixStyleKeyboardHint": "↑↓ 选择 · Enter 应用 · Esc 关闭"
 }

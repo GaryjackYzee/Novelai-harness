@@ -9314,6 +9314,24 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'开启后一键清空会删除全部角色；关闭则只清空角色 caption'**
   String get settingsClearCharactersOnPromptClearHint;
+
+  /// No description provided for @affixStyleSearchHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'搜索画风串（汉字/拼音/首字母）'**
+  String get affixStyleSearchHint;
+
+  /// No description provided for @affixStyleSearchEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'没有匹配的画风串'**
+  String get affixStyleSearchEmpty;
+
+  /// No description provided for @affixStyleKeyboardHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'↑↓ 选择 · Enter 应用 · Esc 关闭'**
+  String get affixStyleKeyboardHint;
 }
 
 class _AppLocalizationsDelegate

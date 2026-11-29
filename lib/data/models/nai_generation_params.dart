@@ -262,11 +262,10 @@ class NaiGenerationParams {
     final styleText = includeStyle ? stylePositive.trim() : '';
     final styledPrompt = styleText.isEmpty
         ? finalPrompt
-        : NovelAiPromptText.applySuffix(
+        : NovelAiPromptText.applyPrefix(
             finalPrompt,
             styleText,
             isV4OrAbove: model.isV4OrAbove,
-            supportsTextRendering: model.supportsTextRendering,
           );
     final qualityTags = qualityToggle
         ? NovelAiQualityTagsHelper.getQualityTags(model, qualityPreset)
