@@ -1,12 +1,18 @@
 import 'dart:async';
+import 'dart:collection';
+import 'dart:isolate';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:path/path.dart' as p;
 
 import '../../../../data/models/aitag_models.dart';
 import '../../../../data/models/danbooru_models.dart';
 import '../../../../data/models/nai_image_result.dart';
+import '../../../../data/models/nai_generation_params.dart';
+import '../../../../data/repositories/novelai_repository.dart';
+import '../../../../data/services/image_thumbnail_service.dart';
 import '../../../../data/models/codex_models.dart';
 import '../../../../data/models/reflection_entry.dart';
 import '../../../../data/models/nai_catalog.dart';
@@ -168,7 +174,12 @@ class _SourceGalleryViewState extends State<SourceGalleryView> {
 
   List<CodexPack> _packs = <CodexPack>[];
   String _packId = 'nai5_community_pack';
-  int _localShown = 60;
+  List<NaiGeneratedImage> _localImages = <NaiGeneratedImage>[];
+  bool _localScanning = false;
+  int _localScanEpoch = 0;
+  final Map<String, Future<Uint8List?>> _localThumbFutures = {};
+  final LinkedHashMap<String, Uint8List> _localThumbBytes =
+      LinkedHashMap<String, Uint8List>();
   bool _favoritesOnly = false;
   List<LibraryMatch>? _libraryMatches;
   bool _librarySearching = false;
@@ -212,6 +223,88 @@ class _SourceGalleryViewState extends State<SourceGalleryView> {
     }
   }
 
+  Future<void> _scanLocalImages() async {
+    final epoch = ++_localScanEpoch;
+    final saveDir = widget.viewModel.config.saveDirectory.trim();
+    if (saveDir.isEmpty) {
+      if (mounted) setState(() => _localImages = <NaiGeneratedImage>[]);
+      return;
+    }
+    setState(() => _localScanning = true);
+    final historyByPath = <String, NaiGeneratedImage>{};
+    for (final image in widget.viewModel.gallery) {
+      final path = image.displayFilePath;
+      if (path != null && path.isNotEmpty) historyByPath[path] = image;
+    }
+    final scanned = <NaiGeneratedImage>[];
+    try {
+      final files = await Isolate.run(() => _scanLocalImagePaths(saveDir));
+      for (final file in files) {
+        final path = file['path']! as String;
+        final known = historyByPath[path];
+        if (known != null) {
+          scanned.add(known);
+          continue;
+        }
+        scanned.add(
+          NaiGeneratedImage(
+            id: 'local:$path',
+            bytes: Uint8List(0),
+            localFilePath: path,
+            params: const NaiGenerationParams(prompt: ''),
+            createdAt: DateTime.fromMillisecondsSinceEpoch(
+              file['modified']! as int,
+            ),
+            seed: 0,
+            isOpusFree: false,
+          ),
+        );
+      }
+    } on Object {
+      // 目录不可读时保留已有列表。
+    }
+    scanned.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    if (!mounted || epoch != _localScanEpoch) return;
+    setState(() {
+      _localImages = scanned;
+      _localScanning = false;
+    });
+  }
+
+  Future<Uint8List?> _localThumb(NaiGeneratedImage image) {
+    final existing = image.thumbnailBytes;
+    if (existing != null && existing.isNotEmpty) return Future.value(existing);
+    final path = image.displayFilePath;
+    if (path == null || path.isEmpty) return Future.value(null);
+    final cached = _localThumbBytes.remove(path);
+    if (cached != null) {
+      _localThumbBytes[path] = cached;
+      return Future.value(cached);
+    }
+    final future = _localThumbFutures.putIfAbsent(
+      path,
+      () => ImageThumbnailService.load(
+        sourcePath: path,
+        cacheDirectory: NovelAiRepository.thumbnailDirOf(
+          widget.viewModel.config.saveDirectory,
+        ),
+      ).then((bytes) {
+        if (bytes != null && bytes.isNotEmpty) {
+          _localThumbBytes.remove(path);
+          _localThumbBytes[path] = bytes;
+          while (_localThumbBytes.length > 320) {
+            _localThumbBytes.remove(_localThumbBytes.keys.first);
+          }
+        }
+        return bytes;
+      }),
+    );
+    while (_localThumbFutures.length > 600) {
+      _localThumbFutures.remove(_localThumbFutures.keys.first);
+    }
+    return future;
+  }
+
   Future<void> _loadFirst() async {
     _aitagRequestEpoch += 1;
     _codexRequestEpoch += 1;
@@ -227,7 +320,7 @@ class _SourceGalleryViewState extends State<SourceGalleryView> {
     } else if (_tab == 1) {
       await _loadCodexFirst();
     } else if (_tab == 2) {
-      setState(() => _localShown = 60);
+      await _scanLocalImages();
     } else if (_tab == 5) {
       _danbooruPosts = <DanbooruPost>[];
       _danbooruPage = 1;
@@ -1487,51 +1580,61 @@ class _SourceGalleryViewState extends State<SourceGalleryView> {
   Widget _buildLocalGrid(BuildContext context) {
     final l10n = context.l10n;
     final viewModel = widget.viewModel;
-    final all = _favoritesOnly ? viewModel.favoriteImages : viewModel.gallery;
+    final fallback = _favoritesOnly ? viewModel.favoriteImages : viewModel.gallery;
+    final all = _localImages.isEmpty ? fallback : _localImages;
     if (all.isEmpty) {
       return Center(
-        child: Text(
-          l10n.sourcesEmpty,
-          style: TextStyle(color: context.colors.textSecondary, fontSize: 12),
-        ),
-      );
-    }
-    final visible = all.take(_localShown).toList(growable: false);
-    return _buildMasonry(
-      context,
-      children: [
-        for (final image in visible)
-          _LocalCard(
-            image: image,
-            favorite: viewModel.isFavoriteImage(image.id),
-            onTap: () => showImageLightbox(
-              context,
-              image,
-              loader: () => viewModel.ensureImageLoaded(image),
-            ),
-            onFavorite: () => viewModel.toggleFavoriteImage(image.id),
-          ),
-      ],
-      footer: _localShown >= all.length
-          ? Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: Text(
-                l10n.sourcesNoMore,
+        child: _localScanning
+            ? const CircularProgressIndicator(strokeWidth: 2)
+            : Text(
+                l10n.sourcesEmpty,
                 style: TextStyle(
                   color: context.colors.textSecondary,
-                  fontSize: 11,
+                  fontSize: 12,
                 ),
               ),
-            )
-          : Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: OutlinedButton(
-                onPressed: () => setState(() => _localShown += 60),
-                child: Text(l10n.sourcesLoadMore),
-              ),
+      );
+    }
+    return Column(
+      children: [
+        if (_localScanning) const LinearProgressIndicator(minHeight: 2),
+        Expanded(
+          child: GridView.builder(
+            controller: _scroll,
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+            gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+              maxCrossAxisExtent: 190,
+              mainAxisExtent: 224,
+              crossAxisSpacing: 10,
+              mainAxisSpacing: 10,
             ),
+            itemCount: all.length,
+            itemBuilder: (context, index) {
+              final image = all[index];
+              return _LocalGridCard(
+                image: image,
+                thumbnail: _localThumb(image),
+                favorite: viewModel.isFavoriteImage(image.id),
+                onFavorite: () => viewModel.toggleFavoriteImage(image.id),
+                onTap: () => showImageLightbox(
+                  context,
+                  image,
+                  loader: () async {
+                    final path = image.displayFilePath;
+                    if (path != null && path.isNotEmpty) {
+                      return File(path).readAsBytes();
+                    }
+                    return viewModel.ensureImageLoaded(image);
+                  },
+                ),
+              );
+            },
+          ),
+        ),
+      ],
     );
   }
+
 
   Widget _buildLibraryTab(BuildContext context) {
     final l10n = context.l10n;
@@ -2117,12 +2220,34 @@ class _SourceGalleryViewState extends State<SourceGalleryView> {
         work: work,
         service: _aitag,
         onSendToChat: (detail, bytes) {
-          unawaited(_sendDetailToAgent(detail.prompt, bytes));
+          unawaited(
+            _sendDetailToAgent(_aitagMetadataText(detail, work), bytes),
+          );
         },
       ),
     );
     if (!mounted || detail == null) return;
     _applyAitag(detail);
+  }
+
+  String _aitagMetadataText(AitagWorkDetail detail, AitagWork work) {
+    final l10n = context.l10n;
+    final lines = <String>[
+      '${l10n.sourcesPrompt}: ${detail.prompt}',
+      if (detail.negative.trim().isNotEmpty)
+        '${l10n.sourcesNegative}: ${detail.negative}',
+      '${l10n.sourcesSize}: ${detail.width ?? '-'} × ${detail.height ?? '-'}',
+      '${l10n.sourcesSteps}: ${detail.steps ?? '-'}',
+      '${l10n.sourcesSampler}: ${detail.sampler}',
+      '${l10n.sourcesNoiseSchedule}: ${detail.noiseSchedule}',
+      'CFG: ${detail.scale ?? '-'}',
+      '${l10n.sourcesSeed}: ${detail.seed ?? '-'}',
+      'Model: ${detail.modelName}',
+      '${l10n.sourcesDate}: ${work.date ?? '-'}',
+      for (final character in detail.characters)
+        'Character: ${character.prompt}',
+    ];
+    return lines.join('\n');
   }
 
   void _applyAitag(AitagWorkDetail detail) {
@@ -2874,15 +2999,17 @@ class _CodexCard extends StatelessWidget {
   }
 }
 
-class _LocalCard extends StatelessWidget {
-  const _LocalCard({
+class _LocalGridCard extends StatelessWidget {
+  const _LocalGridCard({
     required this.image,
+    required this.thumbnail,
     required this.favorite,
     required this.onTap,
     required this.onFavorite,
   });
 
   final NaiGeneratedImage image;
+  final Future<Uint8List?> thumbnail;
   final bool favorite;
   final VoidCallback onTap;
   final VoidCallback onFavorite;
@@ -2890,74 +3017,69 @@ class _LocalCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final ratio = image.params.width > 0
-        ? image.params.width / image.params.height
-        : 0.75;
-    final bytes = image.bytes.isNotEmpty ? image.bytes : image.thumbnailBytes;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(AppRadius.md),
-        child: Container(
-          decoration: BoxDecoration(
-            color: colors.cardBackground,
-            borderRadius: BorderRadius.circular(AppRadius.md),
-            border: Border.all(color: colors.borderDefault),
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: Stack(
-            children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(AppRadius.md),
+      child: Container(
+        decoration: BoxDecoration(
+          color: colors.cardBackground,
+          borderRadius: BorderRadius.circular(AppRadius.md),
+          border: Border.all(color: colors.borderDefault),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              child: FutureBuilder<Uint8List?>(
+                future: thumbnail,
+                builder: (context, snapshot) {
+                  final bytes = snapshot.data;
+                  if (bytes == null || bytes.isEmpty) {
+                    return ColoredBox(color: colors.elevatedBackground);
+                  }
+                  return Image.memory(
+                    bytes,
+                    fit: BoxFit.cover,
+                    cacheWidth: _kThumbDecodeWidth,
+                    gaplessPlayback: true,
+                    errorBuilder: (context, error, stack) =>
+                        ColoredBox(color: colors.elevatedBackground),
+                  );
+                },
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 6, 4, 6),
+              child: Row(
                 children: [
-                  AspectRatio(
-                    aspectRatio: ratio.clamp(0.4, 2.5),
-                    child: bytes == null
-                        ? ColoredBox(color: colors.cardBackground)
-                        : Image.memory(
-                            bytes,
-                            fit: BoxFit.cover,
-                            cacheWidth: _kThumbDecodeWidth,
-                            gaplessPlayback: true,
-                            errorBuilder: (context, error, stack) =>
-                                ColoredBox(color: colors.cardBackground),
-                          ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(8, 6, 8, 8),
+                  Expanded(
                     child: Text(
                       image.params.prompt.trim().isEmpty
-                          ? image.id
+                          ? p.basename(image.displayFilePath ?? image.id)
                           : image.params.prompt,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(fontSize: 11, color: colors.textPrimary),
                     ),
                   ),
+                  if (!image.id.startsWith('local:'))
+                    IconButton(
+                      tooltip: context.l10n.sourcesFavoritesOnly,
+                      onPressed: onFavorite,
+                      visualDensity: VisualDensity.compact,
+                      iconSize: 16,
+                      icon: Icon(
+                        favorite ? Icons.favorite : Icons.favorite_border,
+                        color: favorite
+                            ? colors.primary
+                            : colors.textSecondary,
+                      ),
+                    ),
                 ],
               ),
-              Positioned(
-                top: 4,
-                right: 4,
-                child: IconButton(
-                  tooltip: context.l10n.sourcesFavoritesOnly,
-                  onPressed: onFavorite,
-                  style: IconButton.styleFrom(
-                    backgroundColor: colors.cardBackground.withValues(
-                      alpha: 0.75,
-                    ),
-                    visualDensity: VisualDensity.compact,
-                  ),
-                  icon: Icon(
-                    favorite ? Icons.favorite : Icons.favorite_border,
-                    size: 16,
-                    color: favorite ? colors.primary : colors.textSecondary,
-                  ),
-                ),
-              ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
@@ -3181,48 +3303,79 @@ class _AitagDetailDialogState extends State<_AitagDetailDialog> {
                         _meta(l10n.sourcesSeed, '${detail.seed ?? '-'}'),
                         _meta('Model', detail.modelName),
                         _meta(l10n.sourcesDate, widget.work.date ?? '-'),
-                        for (final character in detail.characters)
-                          _meta('Character', character.prompt),
+                        _meta('CFG', '${detail.scale ?? '-'}'),
+                        _meta(l10n.sourcesNoiseSchedule, detail.noiseSchedule),
                       ],
                     ),
                     const SizedBox(height: 8),
                     Flexible(
-                      child: SingleChildScrollView(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              l10n.sourcesPrompt,
-                              style: TextStyle(
-                                fontSize: 11,
-                                color: colors.textSecondary,
-                              ),
-                            ),
-                            SelectableText(
-                              detail.prompt,
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: colors.textPrimary,
-                              ),
-                            ),
-                            if (detail.negative.isNotEmpty) ...[
-                              const SizedBox(height: 8),
+                      child: Scrollbar(
+                        child: SingleChildScrollView(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              for (final character in detail.characters)
+                                Padding(
+                                  padding: const EdgeInsets.only(bottom: 4),
+                                  child: Row(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      SizedBox(
+                                        width: 64,
+                                        child: Text(
+                                          'Character',
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            color: colors.textSecondary,
+                                          ),
+                                        ),
+                                      ),
+                                      Expanded(
+                                        child: SelectableText(
+                                          character.prompt,
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            color: colors.textSecondary,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
                               Text(
-                                l10n.sourcesNegative,
+                                l10n.sourcesPrompt,
                                 style: TextStyle(
                                   fontSize: 11,
                                   color: colors.textSecondary,
                                 ),
                               ),
                               SelectableText(
-                                detail.negative,
+                                detail.prompt,
                                 style: TextStyle(
                                   fontSize: 12,
-                                  color: colors.textSecondary,
+                                  color: colors.textPrimary,
                                 ),
                               ),
+                              if (detail.negative.isNotEmpty) ...[
+                                const SizedBox(height: 8),
+                                Text(
+                                  l10n.sourcesNegative,
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: colors.textSecondary,
+                                  ),
+                                ),
+                                SelectableText(
+                                  detail.negative,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: colors.textSecondary,
+                                  ),
+                                ),
+                              ],
                             ],
-                          ],
+                          ),
                         ),
                       ),
                     ),
@@ -3708,4 +3861,45 @@ class _CodexDetailDialogState extends State<_CodexDetailDialog> {
       ),
     );
   }
+}
+
+List<Map<String, Object>> _scanLocalImagePaths(String saveDir) {
+  final result = <Map<String, Object>>[];
+  final cacheSegment = '${p.separator}${NovelAiRepository.kCacheDirName}${p.separator}';
+  final thumbSegment = '${p.separator}thumbnails${p.separator}';
+  try {
+    for (final entity in Directory(saveDir).listSync(
+      recursive: true,
+      followLinks: false,
+    )) {
+      if (entity is! File) continue;
+      final lower = entity.path.toLowerCase();
+      if (!lower.endsWith('.png') &&
+          !lower.endsWith('.jpg') &&
+          !lower.endsWith('.jpeg') &&
+          !lower.endsWith('.webp')) {
+        continue;
+      }
+      if (lower.contains(cacheSegment) ||
+          lower.contains(thumbSegment) ||
+          lower.endsWith('_raw.png') ||
+          lower.endsWith('_raw.jpg') ||
+          lower.endsWith('_raw.webp')) {
+        continue;
+      }
+      FileStat stat;
+      try {
+        stat = entity.statSync();
+      } on Object {
+        continue;
+      }
+      result.add({
+        'path': entity.path,
+        'modified': stat.modified.millisecondsSinceEpoch,
+      });
+    }
+  } on Object {
+    // 返回已收集部分。
+  }
+  return result;
 }

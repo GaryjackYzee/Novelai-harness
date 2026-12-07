@@ -4711,7 +4711,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get accountPoolRefreshAll => 'Refresh all';
 
   @override
-  String get promptsImg2imgSection => 'Img2Img / Vibe Transfer';
+  String get promptsImg2imgSection => 'Image2Image';
 
   @override
   String get promptsPreciseReference =>
@@ -5367,4 +5367,50 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get affixStyleKeyboardHint => '↑↓ select · Enter apply · Esc close';
+
+  @override
+  String get sourcesNoiseSchedule => 'Noise schedule';
+
+  @override
+  String get pasteActionAttachAgent => 'Attach to Agent chat';
+
+  @override
+  String get pasteActionPreciseLibrary => 'Send to Precise Reference library';
+
+  @override
+  String get pasteActionVibeLibrary => 'Send to Vibe Transfer library';
+
+  @override
+  String get pasteAttachedAgent => 'Attached to Agent chat';
+
+  @override
+  String get pasteAddedPreciseLibrary => 'Added to Precise Reference library';
+
+  @override
+  String get pasteAddedVibeLibrary => 'Added to Vibe Transfer library';
+
+  @override
+  String get pasteAttachFailed => 'Image processing failed; not attached';
+
+  @override
+  String get pasteReferenceLibraryFailed =>
+      'Reference library write failed: full or image too large';
+
+  @override
+  String get paramsVibeV5Unsupported =>
+      'V5 does not support Vibe Transfer; use Precise Reference instead.';
+
+  @override
+  String get paramsVarietyPlus => 'Variety+';
+
+  @override
+  String get paramsVarietyPlusHint =>
+      'Increase composition and sampling variety; remembered per model.';
+
+  @override
+  String get promptsVibeSection => 'Vibe Transfer';
+
+  @override
+  String get paramsVarietyPlusUnsupported =>
+      'Variety+ is only supported by V4 / V4.5 models.';
 }

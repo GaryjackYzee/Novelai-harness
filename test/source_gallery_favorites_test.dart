@@ -201,8 +201,10 @@ void main() {
 
     final restore = viewModel.composerRestore;
     expect(restore, isNotNull);
-    expect(restore!.text, '1girl, solo, smile');
-    expect(viewModel.chatDraft, '1girl, solo, smile');
+    expect(restore!.text, contains('1girl, solo, smile'));
+    expect(restore.text, contains('尺寸'));
+    expect(restore.text, contains('Model'));
+    expect(viewModel.chatDraft, contains('1girl, solo, smile'));
     // 只是填入输入框，禁止自动发送消息。
     expect(viewModel.messages, isEmpty);
     expect(tester.takeException(), isNull);

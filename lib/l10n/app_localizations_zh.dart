@@ -4433,7 +4433,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get accountPoolRefreshAll => '刷新全部';
 
   @override
-  String get promptsImg2imgSection => '图生图 / 氛围转移';
+  String get promptsImg2imgSection => '图生图';
 
   @override
   String get promptsPreciseReference => '精准参考（角色 / 画风 / 服装）';
@@ -4601,7 +4601,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsProxyPerFeatureTitle => '功能代理选择';
 
   @override
-  String get settingsProxyPerFeatureHint => '关闭某个开关 = 该功能直连，不经过代理。';
+  String get settingsProxyPerFeatureHint => '关闭某个开关 = 该功能直连；未启用上方代理时沿用系统/环境代理。';
 
   @override
   String get settingsProxyDisabledHint => '先启用上方代理，再选择各功能是否走代理。';
@@ -5053,4 +5053,46 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get affixStyleKeyboardHint => '↑↓ 选择 · Enter 应用 · Esc 关闭';
+
+  @override
+  String get sourcesNoiseSchedule => '噪声调度';
+
+  @override
+  String get pasteActionAttachAgent => '附加到 Agent 对话框';
+
+  @override
+  String get pasteActionPreciseLibrary => '发送至精准参考库';
+
+  @override
+  String get pasteActionVibeLibrary => '发送至 Vibe Transfer 库';
+
+  @override
+  String get pasteAttachedAgent => '已附加到 Agent 对话框';
+
+  @override
+  String get pasteAddedPreciseLibrary => '已加入精准参考库';
+
+  @override
+  String get pasteAddedVibeLibrary => '已加入 Vibe Transfer 库';
+
+  @override
+  String get pasteAttachFailed => '图片处理失败，未附加到聊天';
+
+  @override
+  String get pasteReferenceLibraryFailed => '参考图库写入失败：可能已满或图片过大';
+
+  @override
+  String get paramsVibeV5Unsupported => 'V5 不支持 Vibe Transfer，请使用精准参考。';
+
+  @override
+  String get paramsVarietyPlus => 'Variety+';
+
+  @override
+  String get paramsVarietyPlusHint => '扩大构图与采样变化；按模型分别记忆。';
+
+  @override
+  String get promptsVibeSection => 'Vibe Transfer';
+
+  @override
+  String get paramsVarietyPlusUnsupported => '当前模型不支持 Variety+（仅 V4 / V4.5）。';
 }

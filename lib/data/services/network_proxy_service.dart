@@ -111,7 +111,11 @@ class NetworkProxyService {
   }) {
     final client = HttpClient();
     final useProxy = !forceDirect && _enabled && _usesProxy(feature);
-    client.findProxy = (uri) => _directive(uri, useProxy: useProxy);
+    // 全局代理关闭时不覆盖 findProxy，保留 Dart 默认的
+    // HttpClient.findProxyFromEnvironment，沿用系统 HTTP_PROXY/HTTPS_PROXY。
+    if (_enabled) {
+      client.findProxy = (uri) => _directive(uri, useProxy: useProxy);
+    }
     return client;
   }
 

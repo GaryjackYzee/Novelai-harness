@@ -650,6 +650,19 @@ class _AdvancedSettingsSection extends StatelessWidget {
             onChanged: (n) =>
                 viewModel.updateParams(params.copyWith(noiseSchedule: n)),
           ),
+          const SizedBox(height: 4),
+          AppSettingTile.switchTile(
+            title: l10n.paramsVarietyPlus,
+            subtitle: params.model.varietySkipCfgAboveSigma == null
+                ? l10n.paramsVarietyPlusUnsupported
+                : l10n.paramsVarietyPlusHint,
+            value: params.varietyPlus,
+            onChanged: params.model.varietySkipCfgAboveSigma == null
+                ? null
+                : (value) => viewModel.updateParams(
+                      params.copyWith(varietyPlus: value),
+                    ),
+          ),
           const SizedBox(height: 14),
           Divider(height: 1, color: colors.borderSubtle),
           const SizedBox(height: 8),

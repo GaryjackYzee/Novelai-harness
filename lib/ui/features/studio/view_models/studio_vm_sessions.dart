@@ -265,7 +265,11 @@ mixin _StudioSessionsMixin on _StudioCore {
   /// 把外部图片放到 Agent 输入栏作为待发送附件 (不直接发送)。
   /// 保留当前草稿文字，附件列表由输入栏按 composerRestore 重建。
   void attachImageToAgentComposer(AgentMessageImage image) {
-    _publishComposerRestore(_chatDraft, <AgentMessageImage>[image]);
+    _publishComposerRestore(
+      _chatDraft,
+      <AgentMessageImage>[image],
+      appendImages: true,
+    );
     notifyListeners();
   }
 
@@ -289,12 +293,17 @@ mixin _StudioSessionsMixin on _StudioCore {
     attachSourceToAgentComposer(text: text);
   }
 
-  void _publishComposerRestore(String text, List<AgentMessageImage> images) {
+  void _publishComposerRestore(
+    String text,
+    List<AgentMessageImage> images, {
+    bool appendImages = false,
+  }) {
     _composerRestoreEpoch++;
     _composerRestore = ComposerRestore(
       epoch: _composerRestoreEpoch,
       text: text,
       images: List<AgentMessageImage>.unmodifiable(images),
+      appendImages: appendImages,
     );
     _chatDraft = text;
     _chatDraftSaveTimer?.cancel();

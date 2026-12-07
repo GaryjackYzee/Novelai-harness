@@ -19,6 +19,15 @@ enum ClipboardImageAction {
   /// 添加到侧边栏「Vibe Transfer」
   addVibeTransfer,
 
+  /// 附加到 Agent 聊天输入框（只填草稿，不自动发送）
+  attachToAgent,
+
+  /// 保存到持久精准参考图库
+  sendPreciseLibrary,
+
+  /// 保存到持久 Vibe Transfer 图库
+  sendVibeLibrary,
+
   /// 导入到工作台自由大画布 / 批注板作为参考图
   importToBoard,
 }
@@ -66,12 +75,32 @@ class ClipboardImageActionDialog extends StatelessWidget {
     final supportsVibe = currentModel.supportsVibeTransfer;
 
     return [
+      _ActionSpec(
+        action: ClipboardImageAction.attachToAgent,
+        icon: Icons.chat_bubble_outline_rounded,
+        title: l10n.pasteActionAttachAgent,
+        highlight: !hasMetadata,
+        shortcut: 1,
+      ),
+      _ActionSpec(
+        action: ClipboardImageAction.sendPreciseLibrary,
+        icon: Icons.collections_bookmark_outlined,
+        title: l10n.pasteActionPreciseLibrary,
+        shortcut: 2,
+      ),
+      _ActionSpec(
+        action: ClipboardImageAction.sendVibeLibrary,
+        icon: Icons.auto_awesome_outlined,
+        title: l10n.pasteActionVibeLibrary,
+        shortcut: 3,
+      ),
       if (hasMetadata)
         _ActionSpec(
           action: ClipboardImageAction.readMetadata,
           icon: Icons.info_outline_rounded,
           title: l10n.pasteActionReadMetadata,
           highlight: true,
+          shortcut: 4,
         ),
       _ActionSpec(
         action: ClipboardImageAction.addPreciseReference,
@@ -80,22 +109,22 @@ class ClipboardImageActionDialog extends StatelessWidget {
         subtitle: supportsPrecise
             ? null
             : l10n.pasteActionPreciseUnsupportedSubtitle,
-        highlight: !hasMetadata && supportsPrecise,
         muted: !supportsPrecise,
+        shortcut: 5,
       ),
       _ActionSpec(
         action: ClipboardImageAction.addVibeTransfer,
         icon: Icons.auto_awesome_motion_outlined,
         title: l10n.pasteActionVibe,
         subtitle: supportsVibe ? null : l10n.pasteActionVibeUnsupportedSubtitle,
-        highlight: !hasMetadata && !supportsPrecise && supportsVibe,
         muted: !supportsVibe,
+        shortcut: 6,
       ),
       _ActionSpec(
         action: ClipboardImageAction.importToBoard,
         icon: Icons.dashboard_customize_outlined,
         title: l10n.pasteActionBoard,
-        highlight: !hasMetadata && !supportsPrecise && !supportsVibe,
+        shortcut: 7,
       ),
     ];
   }
@@ -110,27 +139,36 @@ class ClipboardImageActionDialog extends StatelessWidget {
       (o) => o.highlight,
       orElse: () => options.first,
     );
+    final screenHeight = MediaQuery.sizeOf(context).height;
+    final dialogMaxHeight = (screenHeight - 48).clamp(320.0, 620.0);
+    final compact = screenHeight < 620;
 
     final digitKeys = <LogicalKeyboardKey>[
       LogicalKeyboardKey.digit1,
       LogicalKeyboardKey.digit2,
       LogicalKeyboardKey.digit3,
       LogicalKeyboardKey.digit4,
+      LogicalKeyboardKey.digit5,
+      LogicalKeyboardKey.digit6,
+      LogicalKeyboardKey.digit7,
     ];
     final numpadKeys = <LogicalKeyboardKey>[
       LogicalKeyboardKey.numpad1,
       LogicalKeyboardKey.numpad2,
       LogicalKeyboardKey.numpad3,
       LogicalKeyboardKey.numpad4,
+      LogicalKeyboardKey.numpad5,
+      LogicalKeyboardKey.numpad6,
+      LogicalKeyboardKey.numpad7,
     ];
 
     return CallbackShortcuts(
       bindings: {
-        for (var i = 0; i < options.length && i < 4; i++) ...{
-          SingleActivator(digitKeys[i]): () =>
-              Navigator.of(context).pop(options[i].action),
-          SingleActivator(numpadKeys[i]): () =>
-              Navigator.of(context).pop(options[i].action),
+        for (final option in options) ...{
+          SingleActivator(digitKeys[option.shortcut - 1]): () =>
+              Navigator.of(context).pop(option.action),
+          SingleActivator(numpadKeys[option.shortcut - 1]): () =>
+              Navigator.of(context).pop(option.action),
         },
         const SingleActivator(LogicalKeyboardKey.enter): () =>
             Navigator.of(context).pop(defaultOption.action),
@@ -140,7 +178,7 @@ class ClipboardImageActionDialog extends StatelessWidget {
       child: AppDialogScaffold(
         title: l10n.pasteDialogTitle,
         width: 420,
-        maxHeight: 520,
+        maxHeight: dialogMaxHeight,
         minimalChrome: true,
         body: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
@@ -161,8 +199,8 @@ class ClipboardImageActionDialog extends StatelessWidget {
                     ClipRRect(
                       borderRadius: BorderRadius.circular(AppRadius.sm),
                       child: Container(
-                        width: 56,
-                        height: 56,
+                        width: compact ? 44 : 56,
+                        height: compact ? 44 : 56,
                         color: colors.cardBackground,
                         child: Image.memory(
                           imageBytes,
@@ -214,16 +252,16 @@ class ClipboardImageActionDialog extends StatelessWidget {
                     value: options[i].action,
                     isSelected: options[i].highlight,
                     icon: options[i].icon,
-                    title: '${i + 1}. ${options[i].title}',
+                    title: '${options[i].shortcut}. ${options[i].title}',
                     subtitle: options[i].subtitle,
-                    padding: const EdgeInsets.symmetric(
+                    padding: EdgeInsets.symmetric(
                       horizontal: 12,
-                      vertical: 10,
+                      vertical: compact ? 7 : 10,
                     ),
                     onSelected: (action) => Navigator.of(context).pop(action),
                   ),
                 ),
-                if (i < options.length - 1) const SizedBox(height: 8),
+                if (i < options.length - 1) SizedBox(height: compact ? 5 : 8),
               ],
             ],
           ),
@@ -240,6 +278,7 @@ class _ActionSpec {
   final String? subtitle;
   final bool highlight;
   final bool muted;
+  final int shortcut;
 
   const _ActionSpec({
     required this.action,
@@ -248,5 +287,6 @@ class _ActionSpec {
     this.subtitle,
     this.highlight = false,
     this.muted = false,
+    required this.shortcut,
   });
 }

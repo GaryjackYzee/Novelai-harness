@@ -115,6 +115,9 @@ class NaiGenerationParams {
   final int steps;
   final double scale;
   final double cfgRescale;
+
+  /// NovelAI Variety+（跳过 CFG 的 sigma 阈值，扩大构图变化）。
+  final bool varietyPlus;
   final NaiSampler sampler;
   final NoiseSchedule noiseSchedule;
   final int seed;
@@ -174,6 +177,7 @@ class NaiGenerationParams {
     this.steps = 28,
     this.scale = 5.0,
     this.cfgRescale = 0.0,
+    this.varietyPlus = false,
     this.sampler = NaiSampler.kEuler,
     this.noiseSchedule = NoiseSchedule.karras,
     this.seed = -1,
@@ -431,7 +435,9 @@ class NaiGenerationParams {
 
     final referencePayload = <String, dynamic>{};
     // Precise Reference 与 Vibe Transfer 官方不兼容；同时存在时以角色/画风参考为准。
-    if (!usePrecise && referenceImages.isNotEmpty) {
+    if (!usePrecise &&
+        model.supportsVibeTransfer &&
+        referenceImages.isNotEmpty) {
       referencePayload['reference_image_multiple'] = [
         for (final reference in referenceImages) base64Encode(reference.bytes),
       ];
@@ -512,6 +518,8 @@ class NaiGenerationParams {
       'height': height,
       'scale': scale,
       'cfg_rescale': effectiveCfgRescale,
+      if (varietyPlus && model.varietySkipCfgAboveSigma != null)
+        'skip_cfg_above_sigma': model.varietySkipCfgAboveSigma,
       'sampler': requestSampler.id,
       'noise_schedule': noiseSchedule.id,
       'steps': effectiveSteps,
@@ -707,6 +715,7 @@ class NaiGenerationParams {
     int? steps,
     double? scale,
     double? cfgRescale,
+    bool? varietyPlus,
     NaiSampler? sampler,
     NoiseSchedule? noiseSchedule,
     int? seed,
@@ -748,6 +757,7 @@ class NaiGenerationParams {
       steps: steps ?? this.steps,
       scale: scale ?? this.scale,
       cfgRescale: cfgRescale ?? this.cfgRescale,
+      varietyPlus: varietyPlus ?? this.varietyPlus,
       sampler: sampler ?? this.sampler,
       noiseSchedule: noiseSchedule ?? this.noiseSchedule,
       seed: seed ?? this.seed,

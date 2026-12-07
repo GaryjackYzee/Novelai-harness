@@ -65,6 +65,11 @@ class NovelAiService {
   static const Duration _upscaleTimeout = Duration(minutes: 3);
 
   final AsyncLock _lock = AsyncLock();
+
+  /// 同一账号、同一进程内已上传图片的缓存键（只存键，不存图片）。
+  /// 账号切换时清空；第三方中转站不使用该缓存。
+  final Map<String, String> _uploadTokens = <String, String>{};
+  String _uploadTokenOwner = '';
   final http.Client _httpClient;
   final bool _ownsClient;
   final Duration requestTimeout;
@@ -99,7 +104,15 @@ class NovelAiService {
 
     // 官方流式端点仅支持 V4+ 模型，旧模型静默降级为标准 ZIP 归档模式
     // (必须在拿锁前判断：generateImage 内部会自行加锁，不可重入)
-    if (!params.model.isV4OrAbove) {
+    // V5 精准参考官方要求 multipart 上传参考图；流式端点当前只发 JSON，
+    // 会触发 400 参数校验失败。带 V5 精准参考时降级到标准 ZIP 生成。
+    final hasV5PreciseReference =
+        params.model.isV5 &&
+        params.preciseReferences.any((reference) => reference.enabled);
+    final hasV5ImageInput = params.model.isV5 && params.img2imgBytes != null;
+    if (!params.model.isV4OrAbove ||
+        hasV5PreciseReference ||
+        hasV5ImageInput) {
       final images = await generateImage(apiKey: apiKey, params: params);
       if (images.isEmpty) {
         yield NaiStreamProgress.error('生图响应中未包含任何图片。');
@@ -164,12 +177,17 @@ class NovelAiService {
     final useV5Multipart =
         '${payload['model']}'.startsWith('nai-diffusion-5') &&
         parameters is Map &&
-        parameters['director_reference_images'] is List &&
-        (parameters['director_reference_images'] as List).isNotEmpty;
+        ((parameters['director_reference_images'] is List &&
+                (parameters['director_reference_images'] as List).isNotEmpty) ||
+            parameters['image'] is String);
 
     return await _lock.runExclusive(() async {
-      Future<http.Response> send() => useV5Multipart
-          ? _postV5ReferenceMultipart(apiKey, payload)
+      Future<http.Response> send({bool forceUpload = false}) => useV5Multipart
+          ? _postV5ReferenceMultipart(
+              apiKey,
+              payload,
+              forceUpload: forceUpload,
+            )
           : _postWithAuth(_generateEndpoint, apiKey, body);
       http.Response response = await send();
 
@@ -182,7 +200,10 @@ class NovelAiService {
       // V5 参考图官方走 multipart；部分代理/服务端版本仍只接受 JSON。
       if (useV5Multipart &&
           (response.statusCode == 400 || response.statusCode == 415)) {
-        response = await _postWithAuth(_generateEndpoint, apiKey, body);
+        response = await send(forceUpload: true);
+        if (response.statusCode == 400 || response.statusCode == 415) {
+          response = await _postWithAuth(_generateEndpoint, apiKey, body);
+        }
       }
 
       final zipBytes = response.bodyBytes;
@@ -597,25 +618,38 @@ class NovelAiService {
 
   Future<http.Response> _postV5ReferenceMultipart(
     String apiKey,
-    Map<String, dynamic> payload,
-  ) async {
+    Map<String, dynamic> payload, {
+    bool forceUpload = false,
+  }) async {
+    if (_uploadTokenOwner != apiKey) {
+      _uploadTokenOwner = apiKey;
+      _uploadTokens.clear();
+    }
     final parameters = Map<String, dynamic>.from(
       payload['parameters'] as Map,
     );
-    final rawImages = (parameters.remove('director_reference_images') as List)
-        .whereType<String>()
-        .toList(growable: false);
+    final rawImages = (parameters.remove('director_reference_images') as List?)
+        ?.whereType<String>()
+        .toList(growable: false) ??
+        const <String>[];
     final cached = <Map<String, dynamic>>[];
     final request = http.MultipartRequest('POST', Uri.parse(_generateEndpoint))
       ..headers['Authorization'] = 'Bearer ${apiKey.trim()}'
       ..headers['Accept'] = 'application/x-zip-compressed';
-    for (var index = 0; index < rawImages.length; index += 1) {
-      final bytes = base64Decode(rawImages[index]);
-      final name = 'director_ref_$index';
-      cached.add({
-        'cache_secret_key': crypto.sha256.convert(bytes).toString(),
-        'data': name,
-      });
+
+    String tokenFor(String seed, Uint8List bytes) {
+      final hash = crypto.sha256.convert(bytes).toString();
+      final key = '$seed|$hash';
+      if (!forceUpload) {
+        final existing = _uploadTokens[key];
+        if (existing != null) return existing;
+      }
+      final token = crypto.sha256.convert(utf8.encode('$key|$_uploadTokenOwner')).toString();
+      _uploadTokens[key] = token;
+      return token;
+    }
+
+    void addFile(String name, Uint8List bytes) {
       request.files.add(
         http.MultipartFile.fromBytes(
           name,
@@ -624,6 +658,27 @@ class NovelAiService {
           contentType: MediaType('image', 'png'),
         ),
       );
+    }
+
+    final rawImage = parameters['image'];
+    if (rawImage is String && rawImage.isNotEmpty) {
+      final imageBytes = base64Decode(rawImage);
+      final cacheKey = 'image|${crypto.sha256.convert(imageBytes)}';
+      final hadCache = !forceUpload && _uploadTokens.containsKey(cacheKey);
+      final token = tokenFor('image', imageBytes);
+      if (!hadCache) addFile('image', imageBytes);
+      parameters['image'] = 'image';
+      parameters['image_cache_secret_key'] = token;
+    }
+
+    for (var index = 0; index < rawImages.length; index += 1) {
+      final bytes = base64Decode(rawImages[index]);
+      final name = 'director_ref_$index';
+      final cacheKey = 'ref|${crypto.sha256.convert(bytes)}';
+      final hadCache = !forceUpload && _uploadTokens.containsKey(cacheKey);
+      final token = tokenFor('ref', bytes);
+      if (!hadCache) addFile(name, bytes);
+      cached.add({'cache_secret_key': token, 'data': name});
     }
     parameters['director_reference_images_cached'] = cached;
     final requestPayload = <String, dynamic>{

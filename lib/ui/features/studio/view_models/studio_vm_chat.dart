@@ -6,10 +6,14 @@ class ComposerRestore {
   final String text;
   final List<AgentMessageImage> images;
 
+  /// true 时把图片追加到输入栏现有附件，而不是替换。
+  final bool appendImages;
+
   const ComposerRestore({
     required this.epoch,
     required this.text,
     required this.images,
+    this.appendImages = false,
   });
 }
 

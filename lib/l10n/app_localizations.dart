@@ -8154,7 +8154,7 @@ abstract class AppLocalizations {
   /// No description provided for @promptsImg2imgSection.
   ///
   /// In zh, this message translates to:
-  /// **'图生图 / 氛围转移'**
+  /// **'图生图'**
   String get promptsImg2imgSection;
 
   /// No description provided for @promptsPreciseReference.
@@ -8484,7 +8484,7 @@ abstract class AppLocalizations {
   /// No description provided for @settingsProxyPerFeatureHint.
   ///
   /// In zh, this message translates to:
-  /// **'关闭某个开关 = 该功能直连，不经过代理。'**
+  /// **'关闭某个开关 = 该功能直连；未启用上方代理时沿用系统/环境代理。'**
   String get settingsProxyPerFeatureHint;
 
   /// No description provided for @settingsProxyDisabledHint.
@@ -9332,6 +9332,90 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'↑↓ 选择 · Enter 应用 · Esc 关闭'**
   String get affixStyleKeyboardHint;
+
+  /// No description provided for @sourcesNoiseSchedule.
+  ///
+  /// In zh, this message translates to:
+  /// **'噪声调度'**
+  String get sourcesNoiseSchedule;
+
+  /// No description provided for @pasteActionAttachAgent.
+  ///
+  /// In zh, this message translates to:
+  /// **'附加到 Agent 对话框'**
+  String get pasteActionAttachAgent;
+
+  /// No description provided for @pasteActionPreciseLibrary.
+  ///
+  /// In zh, this message translates to:
+  /// **'发送至精准参考库'**
+  String get pasteActionPreciseLibrary;
+
+  /// No description provided for @pasteActionVibeLibrary.
+  ///
+  /// In zh, this message translates to:
+  /// **'发送至 Vibe Transfer 库'**
+  String get pasteActionVibeLibrary;
+
+  /// No description provided for @pasteAttachedAgent.
+  ///
+  /// In zh, this message translates to:
+  /// **'已附加到 Agent 对话框'**
+  String get pasteAttachedAgent;
+
+  /// No description provided for @pasteAddedPreciseLibrary.
+  ///
+  /// In zh, this message translates to:
+  /// **'已加入精准参考库'**
+  String get pasteAddedPreciseLibrary;
+
+  /// No description provided for @pasteAddedVibeLibrary.
+  ///
+  /// In zh, this message translates to:
+  /// **'已加入 Vibe Transfer 库'**
+  String get pasteAddedVibeLibrary;
+
+  /// No description provided for @pasteAttachFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'图片处理失败，未附加到聊天'**
+  String get pasteAttachFailed;
+
+  /// No description provided for @pasteReferenceLibraryFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'参考图库写入失败：可能已满或图片过大'**
+  String get pasteReferenceLibraryFailed;
+
+  /// No description provided for @paramsVibeV5Unsupported.
+  ///
+  /// In zh, this message translates to:
+  /// **'V5 不支持 Vibe Transfer，请使用精准参考。'**
+  String get paramsVibeV5Unsupported;
+
+  /// No description provided for @paramsVarietyPlus.
+  ///
+  /// In zh, this message translates to:
+  /// **'Variety+'**
+  String get paramsVarietyPlus;
+
+  /// No description provided for @paramsVarietyPlusHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'扩大构图与采样变化；按模型分别记忆。'**
+  String get paramsVarietyPlusHint;
+
+  /// No description provided for @promptsVibeSection.
+  ///
+  /// In zh, this message translates to:
+  /// **'Vibe Transfer'**
+  String get promptsVibeSection;
+
+  /// No description provided for @paramsVarietyPlusUnsupported.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前模型不支持 Variety+（仅 V4 / V4.5）。'**
+  String get paramsVarietyPlusUnsupported;
 }
 
 class _AppLocalizationsDelegate

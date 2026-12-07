@@ -60,6 +60,7 @@ import '../../../../data/repositories/novelai_repository.dart';
 import '../../../../data/services/anlas_calculator.dart';
 import '../../../../data/services/annotation_overlay_renderer.dart';
 import '../../../../data/services/config_service.dart';
+import '../../../../data/services/model_settings_memory_service.dart';
 import '../../../../data/services/studio_reference_store.dart';
 import '../../../../data/services/reference_library_service.dart';
 import '../../../../data/services/network_proxy_service.dart';
@@ -356,6 +357,7 @@ mixin _StudioCore on ChangeNotifier {
 
   /// 参数持久化防抖计时器
   Timer? _paramSaveDebounceTimer;
+  Map<String, ModelSettingsMemory> _modelSettingsMemory = const {};
 
   /// 全局配置防抖保存计时器
   Timer? _configSaveDebounceTimer;
@@ -746,6 +748,38 @@ mixin _StudioCore on ChangeNotifier {
     _scheduleParameterSave();
   }
 
+  void _rememberCurrentModelSettings() {
+    _modelSettingsMemory = {
+      ..._modelSettingsMemory,
+      _params.model.id: _memoryFromParams(_params),
+    };
+    unawaited(ModelSettingsMemoryService.instance.save(_modelSettingsMemory));
+  }
+
+  ModelSettingsMemory _memoryFromParams(NaiGenerationParams params) {
+    return ModelSettingsMemory(
+      steps: params.steps,
+      scale: params.scale,
+      cfgRescale: params.cfgRescale,
+      samplerId: params.sampler.id,
+      noiseScheduleId: params.noiseSchedule.id,
+      varietyPlus: params.varietyPlus,
+    );
+  }
+
+  NaiGenerationParams _applyModelMemory(NaiGenerationParams params) {
+    final memory = _modelSettingsMemory[params.model.id];
+    if (memory == null) return params;
+    return params.copyWith(
+      steps: memory.steps,
+      scale: memory.scale,
+      cfgRescale: memory.cfgRescale,
+      sampler: NaiSampler.fromId(memory.samplerId),
+      noiseSchedule: NoiseSchedule.fromId(memory.noiseScheduleId),
+      varietyPlus: memory.varietyPlus,
+    );
+  }
+
   /// UI、Agent、种子自动变更与修复偏好共用的防抖保存入口。
   void _scheduleParameterSave() {
     _paramSaveDebounceTimer?.cancel();
@@ -760,6 +794,7 @@ mixin _StudioCore on ChangeNotifier {
     _paramSaveDebounceTimer = null;
     final generation = _params;
     final inpaint = _inpaintParams;
+    _rememberCurrentModelSettings();
     _lastReferenceSave = _lastReferenceSave
         .then((_) => StudioReferenceStore.instance.save(generation))
         .catchError((Object error) {
@@ -1212,6 +1247,18 @@ mixin _StudioCore on ChangeNotifier {
     } on Object catch (error) {
       debugPrint('账号切换后保存配置失败: $error');
     }
+  }
+
+  Future<ReferenceLibraryEntry?> addBytesToReferenceLibrary(
+    ReferenceLibraryKind kind,
+    Uint8List bytes, {
+    String name = '',
+  }) {
+    return ReferenceLibraryService.instance.add(
+      kind: kind,
+      name: name,
+      bytes: bytes,
+    );
   }
 
   Future<ReferenceLibraryEntry?> saveCurrentCanvasToReferenceLibrary(
@@ -2374,9 +2421,13 @@ class StudioViewModel extends ChangeNotifier
       seedMode: await _configService.loadSeedMode(),
       seedTiming: await _configService.loadSeedTiming(),
     );
+    await ModelSettingsMemoryService.instance.load();
+    _modelSettingsMemory = ModelSettingsMemoryService.instance.values;
     final savedParams = await _configService.loadStudioParameters(legacyParams);
-    _params = await StudioReferenceStore.instance.restore(
-      _withActiveStyle(savedParams.generation),
+    _params = _applyModelMemory(
+      await StudioReferenceStore.instance.restore(
+        _withActiveStyle(savedParams.generation),
+      ),
     );
     _inpaintParams = savedParams.inpaint;
     _hasRestoredParameterState = true;
@@ -2721,12 +2772,18 @@ class StudioViewModel extends ChangeNotifier
   /// 手动调过的一律保留；切到 v4+ 时 Native 噪声调度不合法，自动回落 Karras。
   void selectModel(NaiModel model) {
     final old = _params;
-    // 切到不同分词器家族时预载对应词表 (幂等)
+    if (old.model == model) return;
+    _modelSettingsMemory = {
+      ..._modelSettingsMemory,
+      old.model.id: _memoryFromParams(old),
+    };
+    unawaited(ModelSettingsMemoryService.instance.save(_modelSettingsMemory));
+
     if (model.tokenizerKind != old.model.tokenizerKind) {
       unawaited(_precachePromptTokenizers(model));
     }
+    final targetMemory = _modelSettingsMemory[model.id];
     final scaleUntouched = (old.scale - old.model.defaultScale).abs() < 0.001;
-    // 28 为本应用历史全局默认步数，视同未手动调整
     final stepsUntouched =
         old.steps == old.model.defaultSteps || old.steps == 28;
     final nativeInvalid =
@@ -2735,14 +2792,22 @@ class StudioViewModel extends ChangeNotifier
     updateParams(
       _params.copyWith(
         model: model,
-        scale: scaleUntouched && model.defaultScale != old.model.defaultScale
-            ? model.defaultScale
-            : null,
-        steps: stepsUntouched && model.defaultSteps != old.model.defaultSteps
-            ? model.defaultSteps
-            : null,
-        noiseSchedule: nativeInvalid ? NoiseSchedule.karras : null,
-        // 模型切换后质量词档位可能不再有效 (Light 仅 V5)
+        scale: targetMemory?.scale ??
+            (scaleUntouched && model.defaultScale != old.model.defaultScale
+                ? model.defaultScale
+                : null),
+        steps: targetMemory?.steps ??
+            (stepsUntouched && model.defaultSteps != old.model.defaultSteps
+                ? model.defaultSteps
+                : null),
+        cfgRescale: targetMemory?.cfgRescale,
+        varietyPlus: targetMemory?.varietyPlus ?? false,
+        sampler: targetMemory == null
+            ? null
+            : NaiSampler.fromId(targetMemory.samplerId),
+        noiseSchedule: targetMemory != null
+            ? NoiseSchedule.fromId(targetMemory.noiseScheduleId)
+            : (nativeInvalid ? NoiseSchedule.karras : null),
         qualityPreset: _params.qualityPreset == 'Light' && !model.isV5
             ? 'Standard'
             : null,

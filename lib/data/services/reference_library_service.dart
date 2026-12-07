@@ -1,8 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
-import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 import 'package:image/image.dart' as img;
 import 'package:path_provider/path_provider.dart';
@@ -81,6 +81,9 @@ class ReferenceLibraryEntry {
 
 class ReferenceLibraryService {
   ReferenceLibraryService._();
+
+  /// 图库写入/删除后递增，打开的图库页可据此刷新。
+  final ValueNotifier<int> revision = ValueNotifier<int>(0);
   static final ReferenceLibraryService instance = ReferenceLibraryService._();
   static const int maxEntries = 100;
   static const int maxImageBytes = 20 * 1024 * 1024;
@@ -239,6 +242,7 @@ class ReferenceLibraryService {
       );
       try {
         await _writeManifest(dir, [entry, ...existing]);
+        revision.value += 1;
       } on Object {
         try {
           await imageFile.delete();
@@ -263,6 +267,7 @@ class ReferenceLibraryService {
       if (index == -1) return false;
       existing[index] = entry;
       await _writeManifest(dir, existing);
+      revision.value += 1;
       return true;
     } on Object {
       return false;
@@ -286,6 +291,7 @@ class ReferenceLibraryService {
         }
         if (await thumb.exists()) await thumb.rename(trashThumb.path);
         await _writeManifest(dir, kept);
+        revision.value += 1;
         if (await trashFile.exists()) await trashFile.delete();
         if (await trashThumb.exists()) await trashThumb.delete();
       } on Object {

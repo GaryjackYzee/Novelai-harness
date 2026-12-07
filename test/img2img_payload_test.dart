@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:novelai_harness/data/models/nai_generation_params.dart';
+import 'package:novelai_harness/data/models/novelai_models.dart';
 
 void main() {
   final bytes = Uint8List.fromList(<int>[1, 2, 3, 4]);
@@ -34,9 +34,28 @@ void main() {
     expect(parameters.containsKey('reference_image_multiple'), isFalse);
   });
 
-  test('reference images land in the V5 payload', () {
+  test('V5 does not send unsupported Vibe reference fields', () {
     final params = NaiGenerationParams(
       prompt: '1girl',
+      model: NaiModel.v5Full,
+      referenceImages: <NaiReferenceImage>[
+        NaiReferenceImage(
+          bytes: bytes,
+          strength: 0.55,
+          informationExtracted: 0.9,
+        ),
+      ],
+    );
+    final parameters =
+        params.toApiPayload()['parameters'] as Map<String, dynamic>;
+    expect(parameters.containsKey('reference_image_multiple'), isFalse);
+    expect(parameters.containsKey('reference_strength_multiple'), isFalse);
+  });
+
+  test('V4.5 sends Vibe reference fields', () {
+    final params = NaiGenerationParams(
+      prompt: '1girl',
+      model: NaiModel.v45Full,
       referenceImages: <NaiReferenceImage>[
         NaiReferenceImage(
           bytes: bytes,
@@ -54,7 +73,21 @@ void main() {
     expect(parameters['reference_information_extracted_multiple'], <double>[
       0.9,
     ]);
-    expect(parameters['normalize_reference_strength_multiple'], isFalse);
+  });
+
+  test('V5 img2img keeps image, strength and V5 model id', () {
+    final params = NaiGenerationParams(
+      prompt: '1girl',
+      model: NaiModel.v5Full,
+      img2imgBytes: bytes,
+      img2imgStrength: 0.5,
+    );
+    final payload = params.toApiPayload();
+    expect(payload['action'], 'img2img');
+    expect(payload['model'], 'nai-diffusion-5-full');
+    final parameters = payload['parameters'] as Map<String, dynamic>;
+    expect(parameters['image'], base64Encode(bytes));
+    expect(parameters['strength'], 0.5);
   });
 
   test('copyWith can set and clear the img2img source', () {
@@ -126,4 +159,29 @@ void main() {
       expect(restored.img2imgNoise, 0.07);
     },
   );
+
+  test('Variety+ adds the CFG skip parameter only when enabled', () {
+    const v45 = NaiGenerationParams(
+      prompt: '1girl',
+      model: NaiModel.v45Full,
+      varietyPlus: true,
+    );
+    final v45Parameters =
+        v45.toApiPayload()['parameters'] as Map<String, dynamic>;
+    expect(v45Parameters['skip_cfg_above_sigma'], 58);
+
+    const v5 = NaiGenerationParams(
+      prompt: '1girl',
+      model: NaiModel.v5Full,
+      varietyPlus: true,
+    );
+    final v5Parameters =
+        v5.toApiPayload()['parameters'] as Map<String, dynamic>;
+    expect(v5Parameters.containsKey('skip_cfg_above_sigma'), isFalse);
+
+    const disabled = NaiGenerationParams(prompt: '1girl');
+    final disabledParameters =
+        disabled.toApiPayload()['parameters'] as Map<String, dynamic>;
+    expect(disabledParameters.containsKey('skip_cfg_above_sigma'), isFalse);
+  });
 }

@@ -276,6 +276,13 @@ class _PromptsPageState extends State<PromptsPage> {
 
             const SizedBox(height: 18),
             AppCollapsibleSection(
+              title: l10n.promptsVibeSection,
+              initiallyExpanded: true,
+              child: VibeTransferSection(viewModel: viewModel),
+            ),
+
+            const SizedBox(height: 18),
+            AppCollapsibleSection(
               title: l10n.promptsPreciseReference,
               initiallyExpanded: true,
               child: PreciseReferenceSection(viewModel: viewModel),

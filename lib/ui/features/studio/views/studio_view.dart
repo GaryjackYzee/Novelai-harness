@@ -27,6 +27,8 @@ import '../view_models/studio_view_model.dart';
 import '../widgets/agent_chat_card.dart';
 import '../widgets/agent_chat_input_bar.dart';
 import '../widgets/reference_library_page.dart';
+import '../../../../data/services/reference_library_service.dart';
+import '../widgets/chat_image_attachment.dart';
 import '../widgets/clipboard_image_action_dialog.dart';
 import '../widgets/image_paste_area.dart';
 import '../widgets/annotation_history_strip.dart';
@@ -288,15 +290,17 @@ class _StudioViewState extends State<StudioView> {
   Future<void> _routePasteShortcut() async {
     final textData = await Clipboard.getData('text/plain');
     final hasText = textData?.text?.isNotEmpty == true;
-    if (hasText && AgentChatInputBar.composerFocused) {
-      await AgentChatInputBar.pasteFromClipboard?.call();
-      return;
-    }
-    if (ImagePasteAreaRouter.tryHandle()) return;
+    // 聊天输入框有焦点时，文本和图片都优先进入聊天框；
+    // 不能让鼠标位置恰好落在精准参考/Vibe 区域时抢走粘贴。
     if (AgentChatInputBar.composerFocused) {
       await AgentChatInputBar.pasteFromClipboard?.call();
       return;
     }
+    if (hasText) {
+      await _handleGlobalPaste();
+      return;
+    }
+    if (ImagePasteAreaRouter.tryHandle()) return;
     await _handleGlobalPaste();
   }
 
@@ -330,6 +334,51 @@ class _StudioViewState extends State<StudioView> {
               viewModel: _viewModel,
             );
           }
+        case ClipboardImageAction.attachToAgent:
+          final image = await processImageAttachment(imageBytes);
+          if (!mounted) return;
+          if (image == null) {
+            showCanvasSnackBar(
+              context,
+              context.l10n.pasteAttachFailed,
+              tone: AppToastTone.error,
+            );
+            return;
+          }
+          _viewModel.attachImageToAgentComposer(image);
+          showCanvasSnackBar(context, context.l10n.pasteAttachedAgent);
+        case ClipboardImageAction.sendPreciseLibrary:
+          final preciseEntry = await _viewModel.addBytesToReferenceLibrary(
+            ReferenceLibraryKind.precise,
+            imageBytes,
+            name: resolvedName,
+          );
+          if (!mounted) return;
+          showCanvasSnackBar(
+            context,
+            preciseEntry == null
+                ? context.l10n.pasteReferenceLibraryFailed
+                : context.l10n.pasteAddedPreciseLibrary,
+            tone: preciseEntry == null
+                ? AppToastTone.error
+                : AppToastTone.success,
+          );
+        case ClipboardImageAction.sendVibeLibrary:
+          final vibeEntry = await _viewModel.addBytesToReferenceLibrary(
+            ReferenceLibraryKind.vibe,
+            imageBytes,
+            name: resolvedName,
+          );
+          if (!mounted) return;
+          showCanvasSnackBar(
+            context,
+            vibeEntry == null
+                ? context.l10n.pasteReferenceLibraryFailed
+                : context.l10n.pasteAddedVibeLibrary,
+            tone: vibeEntry == null
+                ? AppToastTone.error
+                : AppToastTone.success,
+          );
         case ClipboardImageAction.addPreciseReference:
           _viewModel.addPreciseReference(imageBytes);
           showCanvasSnackBar(context, context.l10n.canvasAddedToReference);

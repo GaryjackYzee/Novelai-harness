@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import '../../../core/context_l10n.dart';
@@ -66,7 +67,16 @@ class AgentRewindTree extends StatelessWidget {
     final height = (maxDepth + 1) * (_cardHeight + _levelGap) + 48;
 
     return ScrollConfiguration(
-      behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
+      behavior: ScrollConfiguration.of(context).copyWith(
+        scrollbars: false,
+        dragDevices: const {
+          PointerDeviceKind.touch,
+          PointerDeviceKind.mouse,
+          PointerDeviceKind.trackpad,
+          PointerDeviceKind.stylus,
+          PointerDeviceKind.invertedStylus,
+        },
+      ),
       child: SingleChildScrollView(
         controller: scrollController,
         child: SingleChildScrollView(

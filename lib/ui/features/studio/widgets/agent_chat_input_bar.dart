@@ -27,7 +27,6 @@ import 'tag_browser_dialog.dart';
 import 'chat_context_status.dart';
 import 'chat_image_attachment.dart';
 import 'chat_mention_text_controller.dart';
-import 'image_paste_area.dart';
 import 'slash_command_overlay.dart';
 import '../view_models/studio_view_model.dart';
 import 'chat_queue_dialog.dart';
@@ -296,9 +295,23 @@ class _AgentChatInputBarState extends State<AgentChatInputBar> {
   void _applyComposerRestore(ComposerRestore restore) {
     _inputController.setSerializedText(restore.text);
     setState(() {
-      _pendingAttachments
-        ..clear()
-        ..addAll(_attachmentsFrom(restore.images));
+      final incoming = _attachmentsFrom(restore.images);
+      if (!restore.appendImages) {
+        _pendingAttachments.clear();
+      }
+      final existing = _pendingAttachments
+          .map((attachment) => attachment.image.base64)
+          .toSet();
+      final remaining =
+          (kMaxChatImageAttachments - _pendingAttachments.length).clamp(
+            0,
+            kMaxChatImageAttachments,
+          );
+      _pendingAttachments.addAll(
+        incoming
+            .where((attachment) => existing.add(attachment.image.base64))
+            .take(remaining),
+      );
     });
     widget.viewModel.acknowledgeComposerRestore(restore.epoch);
     _scheduleComposerFocus();
@@ -551,7 +564,6 @@ class _AgentChatInputBarState extends State<AgentChatInputBar> {
         _insertTextAtSelection(_inputController.encodeSerializedText(text));
         return;
       }
-      if (ImagePasteAreaRouter.hasActiveTarget) return;
       var imageBytes = await ClipboardImageService.read();
       if (imageBytes == null || imageBytes.isEmpty) {
         final fallback = await ImageMetadataService.readClipboardImageAsync();

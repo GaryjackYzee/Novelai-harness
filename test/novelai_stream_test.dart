@@ -230,5 +230,74 @@ void main() {
       expect(progressEvents[2].isFinal, true);
       expect(progressEvents[2].finalImage, dummyPng);
     });
+    test('V5 precise reference falls back to non-stream multipart request', () async {
+      final dummyPng = Uint8List.fromList([137, 80, 78, 71, 13, 10, 26, 10]);
+      final archive = Archive()
+        ..addFile(ArchiveFile('image_0.png', dummyPng.length, dummyPng));
+      final zipBytes = Uint8List.fromList(ZipEncoder().encode(archive)!);
+
+      final mockClient = MockClient.streaming((request, bodyStream) async {
+        expect(request.url.path, '/ai/generate-image');
+        final body = latin1.decode(await bodyStream.toBytes());
+        expect(body, contains('name="image"'));
+        expect(body, contains('name="director_ref_0"'));
+        expect(body, contains('"image_cache_secret_key"'));
+        expect(body, contains('"image":"image"'));
+        return http.StreamedResponse(Stream.value(zipBytes), 200);
+      });
+
+      final service = NovelAiService(httpClient: mockClient);
+      final params = NaiGenerationParams(
+        prompt: '1girl',
+        img2imgBytes: Uint8List.fromList([4, 5, 6]),
+        preciseReferences: [
+          NaiPreciseReference(
+            bytes: Uint8List.fromList([1, 2, 3]),
+            strength: 1.7,
+          ),
+        ],
+      );
+
+      final events = await service
+          .generateImageStream(apiKey: 'test-key', params: params)
+          .toList();
+      expect(events, isNotEmpty);
+      expect(events.last.isFinal, isTrue);
+    });
+
+    test('V5 uploads reuse cache keys within account and reset on account switch', () async {
+      final dummyPng = Uint8List.fromList([137, 80, 78, 71, 13, 10, 26, 10]);
+      final archive = Archive()
+        ..addFile(ArchiveFile('image_0.png', dummyPng.length, dummyPng));
+      final zipBytes = Uint8List.fromList(ZipEncoder().encode(archive)!);
+      final bodies = <String>[];
+
+      final mockClient = MockClient.streaming((request, bodyStream) async {
+        bodies.add(latin1.decode(await bodyStream.toBytes()));
+        return http.StreamedResponse(Stream.value(zipBytes), 200);
+      });
+      final service = NovelAiService(httpClient: mockClient);
+      final params = NaiGenerationParams(
+        prompt: '1girl',
+        img2imgBytes: Uint8List.fromList([4, 5, 6]),
+        preciseReferences: [
+          NaiPreciseReference(bytes: Uint8List.fromList([1, 2, 3])),
+        ],
+      );
+
+      await service.generateImage(apiKey: 'account-a', params: params);
+      await service.generateImage(apiKey: 'account-a', params: params);
+      await service.generateImage(apiKey: 'account-b', params: params);
+
+      expect(bodies, hasLength(3));
+      expect(bodies[0], contains('name="image"'));
+      expect(bodies[0], contains('name="director_ref_0"'));
+      expect(bodies[1], isNot(contains('name="image"')));
+      expect(bodies[1], isNot(contains('name="director_ref_0"')));
+      expect(bodies[1], contains('director_reference_images_cached'));
+      expect(bodies[2], contains('name="image"'));
+      expect(bodies[2], contains('name="director_ref_0"'));
+    });
+
   });
 }

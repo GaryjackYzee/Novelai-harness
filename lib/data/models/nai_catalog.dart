@@ -61,6 +61,13 @@ enum NaiModel {
 
   bool get isV5 => id.startsWith('nai-diffusion-5');
 
+  /// Variety+ 的 skip_cfg_above_sigma 阈值；V5 不支持该字段。
+  int? get varietySkipCfgAboveSigma => switch (this) {
+    NaiModel.v45Full || NaiModel.v45Curated => 58,
+    NaiModel.v4Full || NaiModel.v4Curated => 19,
+    _ => null,
+  };
+
   /// Precise Reference (角色/画风参考) 支持 V5 与 V4.5。
   bool get supportsVibeTransfer => !isV5;
 

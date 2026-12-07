@@ -431,4 +431,44 @@ void main() {
     expect(vm.params.characterPrompts.single.prompt, isEmpty);
     expect(vm.params.characterPrompts.single.negativePrompt, isEmpty);
   });
+
+  test('sampling settings are remembered per model across switches', () {
+    final vm = createViewModel();
+    vm.updateParams(
+      _generation.copyWith(
+        model: NaiModel.v5Full,
+        steps: 23,
+        scale: 9.5,
+        cfgRescale: 0.4,
+        sampler: NaiSampler.kEulerAncestral,
+        noiseSchedule: NoiseSchedule.exponential,
+        varietyPlus: true,
+      ),
+    );
+    vm.selectModel(NaiModel.v45Full);
+    vm.updateParams(
+      vm.params.copyWith(
+        steps: 31,
+        scale: 4.2,
+        cfgRescale: 0.1,
+        sampler: NaiSampler.kDpmpp2m,
+        noiseSchedule: NoiseSchedule.karras,
+      ),
+    );
+    vm.selectModel(NaiModel.v5Full);
+    expect(vm.params.steps, 23);
+    expect(vm.params.scale, 9.5);
+    expect(vm.params.cfgRescale, 0.4);
+    expect(vm.params.sampler, NaiSampler.kEulerAncestral);
+    expect(vm.params.noiseSchedule, NoiseSchedule.exponential);
+    expect(vm.params.varietyPlus, isTrue);
+
+    vm.selectModel(NaiModel.v45Full);
+    expect(vm.params.steps, 31);
+    expect(vm.params.scale, 4.2);
+    expect(vm.params.cfgRescale, 0.1);
+    expect(vm.params.sampler, NaiSampler.kDpmpp2m);
+    expect(vm.params.noiseSchedule, NoiseSchedule.karras);
+    expect(vm.params.varietyPlus, isFalse);
+  });
 }

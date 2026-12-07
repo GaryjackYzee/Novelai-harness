@@ -46,6 +46,7 @@ class _ReferenceLibraryDialogState extends State<ReferenceLibraryDialog> {
   @override
   void initState() {
     super.initState();
+    ReferenceLibraryService.instance.revision.addListener(_reload);
     _reload();
   }
 
@@ -116,6 +117,12 @@ class _ReferenceLibraryDialogState extends State<ReferenceLibraryDialog> {
   Future<void> _delete(ReferenceLibraryEntry entry) async {
     await ReferenceLibraryService.instance.remove(entry);
     await _reload();
+  }
+
+  @override
+  void dispose() {
+    ReferenceLibraryService.instance.revision.removeListener(_reload);
+    super.dispose();
   }
 
   @override
