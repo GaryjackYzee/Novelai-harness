@@ -36,8 +36,7 @@ void main() {
         // 即便自定义预设未勾选，AgentHarness 运行时也会全局放行。
         for (final key in <String>[
           PresetToolKeys.memory,
-          PresetToolKeys.reflection,
-          PresetToolKeys.contextMemory,
+            PresetToolKeys.contextMemory,
         ]) {
           expect(
             preset.isToolEnabled(key),

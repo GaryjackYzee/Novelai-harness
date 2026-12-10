@@ -2839,5 +2839,9 @@
   "paramsVarietyPlus": "Variety+",
   "paramsVarietyPlusHint": "扩大构图与采样变化；按模型分别记忆。",
   "promptsVibeSection": "Vibe Transfer",
-  "paramsVarietyPlusUnsupported": "当前模型不支持 Variety+（仅 V4 / V4.5）。"
+  "paramsVarietyPlusUnsupported": "当前模型不支持 Variety+（仅 V4 / V4.5）。",
+  "settingsGroupBasic": "基础",
+  "settingsGroupCreation": "模型与创作",
+  "settingsGroupExtensions": "扩展",
+  "settingsGroupSystem": "系统"
 }

@@ -5095,4 +5095,16 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get paramsVarietyPlusUnsupported => '当前模型不支持 Variety+（仅 V4 / V4.5）。';
+
+  @override
+  String get settingsGroupBasic => '基础';
+
+  @override
+  String get settingsGroupCreation => '模型与创作';
+
+  @override
+  String get settingsGroupExtensions => '扩展';
+
+  @override
+  String get settingsGroupSystem => '系统';
 }

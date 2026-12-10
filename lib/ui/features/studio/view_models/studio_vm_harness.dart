@@ -198,24 +198,6 @@ mixin _StudioHarnessMixin on _StudioCore {
       ),
     );
     _toolRegistry.register(
-      ReflectionTool(
-        listEntries: () => reflections,
-        addEntry:
-            ({
-              required String title,
-              required String summary,
-              required List<String> lessons,
-              required String source,
-            }) => addReflection(
-              title: title,
-              summary: summary,
-              lessons: lessons,
-              source: source,
-            ),
-        removeEntry: removeReflection,
-      ),
-    );
-    _toolRegistry.register(
       MemoryTool(
         getEntries: () => memoryEntries,
         addEntry: addMemoryEntry,
@@ -484,6 +466,7 @@ mixin _StudioHarnessMixin on _StudioCore {
     _harness.setPreset(activePreset);
     // 长期记忆摘要注入：Harness 只通过回调读取，避免 core 层反向依赖 UI/ViewModel。
     _harness.memoryEntriesProvider = () => memoryEntries;
+    _harness.experienceProvider = () => _experienceMarkdown;
 
     // 启用双轨精简工具表面：只将高频核心工具展开为完整 JSON Schema，
     // 其余已授权二级工具以单行索引附于系统提示词，由 run_pipeline / describe_tools 调度。

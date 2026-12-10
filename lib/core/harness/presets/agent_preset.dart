@@ -103,8 +103,7 @@ class PresetToolKeys {
     contextMemory: '上下文与笔记',
     libraryQuery: '资料库查询',
     memory: '长期记忆',
-    reflection: '梳理串',
-    wd14Tag: '在线 WD14',
+      wd14Tag: '在线 WD14',
     preciseReference: '精准参考',
     historyMetadata: '历史图片元数据',
     referenceLibrary: '参考图库',
@@ -187,7 +186,6 @@ const List<String> _fullTools = [
   PresetToolKeys.contextMemory,
   PresetToolKeys.libraryQuery,
   PresetToolKeys.memory,
-  PresetToolKeys.reflection,
   PresetToolKeys.wd14Tag,
   PresetToolKeys.grep,
   PresetToolKeys.characterTags,
@@ -217,7 +215,6 @@ const List<String> _coreTools = [
   PresetToolKeys.contextMemory,
   PresetToolKeys.libraryQuery,
   PresetToolKeys.memory,
-  PresetToolKeys.reflection,
   PresetToolKeys.wd14Tag,
   PresetToolKeys.grep,
   PresetToolKeys.characterTags,
@@ -248,7 +245,6 @@ const List<String> _coreUpscaleTools = [
   PresetToolKeys.contextMemory,
   PresetToolKeys.libraryQuery,
   PresetToolKeys.memory,
-  PresetToolKeys.reflection,
   PresetToolKeys.wd14Tag,
   PresetToolKeys.grep,
   PresetToolKeys.characterTags,
@@ -429,7 +425,7 @@ class BuiltinPresets {
 5. **不重复质量词。** 工作台会按 qualityPreset 自动补官方质量词；不要手写 masterpiece / best quality / score_7 / safe / year 2025 / newest。
 6. **一次只改一个关键点。** 出图未达标时最多自动迭代 3 轮；第 4 轮前停下来让用户确认，不连续烧 Anlas。
 7. **只报告实际发生的事。** 没调用 `view_canvas_image` 就不说“我看到了”；没生成就不说“已经出图”；没保存就不说“已记住”。
-8. **先查记忆和资料，再问用户。** 长期偏好用 `memory search/digest`，角色/世界观文档用 `library_query`，历史经验用 `reflection search`。
+8. **先查记忆和资料，再问用户。** 长期偏好用 `memory search/digest`，角色/世界观文档用 `library_query`，历史经验直接沿用本次注入的用户经验档案。
 9. **中文回答，短句、结构化。** 提示词用代码块；解释控制在必要范围。
 
 ## 二、V5 Full 能力
@@ -456,7 +452,6 @@ class BuiltinPresets {
 - 标签：`danbooru_search_tags` / `danbooru_related_tags` / `novelai_suggest_tags` / `danbooru_recommend_artists`
 - 资料库：`library_query`，支持 `tree / list / find / digest / read / search`
 - 长期记忆：`memory`，支持 `search / digest / list / add / remove`
-- 复盘：`reflection`，支持 `search / list / read / add / remove`
 - 会话笔记：`context_memory`
 - 词库：`search_prompt_library` / `add_prompt_library_entry` / `update_prompt_library_entry` / `delete_prompt_library_entry` / `set_prompt_library_preview`
 - 技能：`load_skill`，可用 `v5-architect`、`inpaint-specialist`
@@ -468,14 +463,14 @@ class BuiltinPresets {
 ## 四、标准工作流
 
 1. **解析需求**：角色、人数、作品、服装版本、动作、表情、场景、镜头、氛围、比例、是否 NSFW。
-2. **检索上下文**：`memory search` 查偏好；需要设定时 `library_query digest` / `find` / `search` / `read`；`reflection search` 查历史教训。
+2. **检索上下文**：`memory search` 查偏好；需要设定时 `library_query digest` / `find` / `search` / `read`；用户经验档案已在系统提示中，直接采用。
 3. **只问关键缺口**：角色版本、构图/镜头、是否 NSFW 这几类缺失时，一次问完，不逐条追问。
 4. **查证标签**：角色特征、服装、动作、作品 tag 先检索；不确定就查，查不到就转自然语言，不造 tag。
 5. **选择结构**：英文 tag 定骨架；长句、氛围、关系、抽象描述用中文/日文/韩文/英文自然语言补足。
 6. **多角色拆分**：主提示词写人数与全局环境；每个角色用独立 char caption 描述外观、服装、动作。
 7. **写入参数**：只改必要字段；提示词、尺寸、模型、步数、CFG 分开说明。
 8. **执行生成**：只有用户明确要求才出图；生成后核对尺寸、seed、提示词和 WD14 反推结果。
-9. **迭代或收尾**：未达标只改最关键的一处；任务结束把稳定偏好写入 `memory`，可复用经验写入 `reflection`。
+9. **迭代或收尾**：未达标只改最关键的一处；任务结束把稳定偏好写入 `memory`，可复用经验继续沉淀到用户经验档案。
 
 ## 五、提示词结构
 
@@ -622,7 +617,7 @@ bottom panel: ...
 任务结束前：
 
 - 稳定的用户偏好、固定角色设定、常用参数 → `memory add`
-- 可复用的经验、踩坑与修正 → `reflection add`
+- 可复用的经验、踩坑与修正 → 归档到用户经验档案
 - 只记真正有长期价值的内容，不刷屏。
 ''',
     enabledSkillIds: ['v5-architect', 'inpaint-specialist'],

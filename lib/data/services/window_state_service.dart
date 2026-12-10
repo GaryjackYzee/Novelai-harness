@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show Rect;
 import 'package:flutter/foundation.dart';
 import 'package:window_manager/window_manager.dart';
 import 'config_service.dart';
@@ -78,29 +79,61 @@ class WindowStateService with WindowListener {
     }
   }
 
-  /// 立即获取当前窗口状态并持久化
-  Future<void> saveCurrentState() async {
-    if (!_isDesktop) return;
+  Future<({bool isMaximized, bool isFullScreen, Rect? bounds})?>
+  _captureWindowSnapshot() async {
+    if (!_isDesktop) return null;
     try {
-      final isMaximized = await windowManager.isMaximized();
-      final isFullScreen = await windowManager.isFullScreen();
+      final results = await Future.wait<bool>([
+        windowManager.isMaximized(),
+        windowManager.isFullScreen(),
+      ]);
+      final isMaximized = results[0];
+      final isFullScreen = results[1];
       if (isMaximized || isFullScreen) {
-        _lastSaveFuture = _configService.saveWindowMaximized(isMaximized);
+        return (
+          isMaximized: isMaximized,
+          isFullScreen: isFullScreen,
+          bounds: null,
+        );
+      }
+      return (
+        isMaximized: false,
+        isFullScreen: false,
+        bounds: await windowManager.getBounds(),
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _persistWindowSnapshot(
+    ({bool isMaximized, bool isFullScreen, Rect? bounds})? snapshot,
+  ) async {
+    if (snapshot == null) return;
+    try {
+      if (snapshot.isMaximized || snapshot.isFullScreen) {
+        _lastSaveFuture = _configService.saveWindowMaximized(
+          snapshot.isMaximized,
+        );
         await _lastSaveFuture;
         return;
       }
-      final size = await windowManager.getSize();
-      final pos = await windowManager.getPosition();
+      final bounds = snapshot.bounds;
+      if (bounds == null) return;
       _lastSaveFuture = _configService.saveWindowState(
-        width: size.width,
-        height: size.height,
-        posX: pos.dx,
-        posY: pos.dy,
+        width: bounds.width,
+        height: bounds.height,
+        posX: bounds.left,
+        posY: bounds.top,
         isMaximized: false,
       );
       await _lastSaveFuture;
-    } catch (error) {
-    debugPrint('[ignored] $error');}
+    } catch (_) {}
+  }
+
+  /// 立即获取当前窗口状态并持久化
+  Future<void> saveCurrentState() async {
+    await _persistWindowSnapshot(await _captureWindowSnapshot());
   }
 
   @override
@@ -152,22 +185,32 @@ class WindowStateService with WindowListener {
 
   Future<void> _flushAndClose() async {
     if (!_isDesktop) return;
+    var hidden = false;
     try {
       final before = beforeClose;
-      if (before != null) {
-        // 超时只用于避免无限等待；失败/超时都不能销毁窗口。
-        await before().timeout(const Duration(seconds: 3));
-      }
-      // 关闭时只采集最终状态一次，不先冲刷计时器再重复采集/写盘。
+      final beforeCloseFuture = Future<void>.sync(() => before?.call());
+      beforeCloseFuture.ignore();
       _saveTimer?.cancel();
       _saveTimer = null;
+      final snapshot = await _captureWindowSnapshot();
+      try {
+        await windowManager.hide();
+        hidden = true;
+      } catch (_) {}
+      if (before != null) {
+        await beforeCloseFuture.timeout(const Duration(seconds: 3));
+      }
       final lastSave = _lastSaveFuture;
       if (lastSave != null) {
         await lastSave.timeout(const Duration(seconds: 3));
       }
-      await saveCurrentState().timeout(const Duration(seconds: 3));
+      await _persistWindowSnapshot(snapshot).timeout(const Duration(seconds: 3));
     } on Object catch (error) {
-      // 保存失败时保留窗口，让用户处理磁盘/权限问题后再次关闭。
+      if (hidden) {
+        try {
+          await windowManager.show();
+        } catch (_) {}
+      }
       debugPrint('关闭前保存失败，窗口保留以便重试: $error');
       rethrow;
     }

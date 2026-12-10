@@ -176,4 +176,25 @@ void main() {
       expect(r.isError, isTrue);
     });
   });
+
+  test('accepts a comma separated seed tag string', () async {
+    Map<String, dynamic> captured = const {};
+    final tool = DanbooruRelatedTagsTool(
+      service: DanbooruSearchService.forTesting(
+        baseUrl: 'http://test/api',
+        client: MockClient((request) async {
+          captured = jsonDecode(request.body) as Map<String, dynamic>;
+          return http.Response.bytes(utf8.encode('{"results": []}'), 200);
+        }),
+      ),
+    );
+    final r = await tool.execute('t1', {
+      'tags': 'iuno_(wuthering_waves), wuthering_waves',
+    });
+    expect(r.isError, isFalse);
+    expect(captured['tags'], [
+      'iuno_(wuthering_waves)',
+      'wuthering_waves',
+    ]);
+  });
 }

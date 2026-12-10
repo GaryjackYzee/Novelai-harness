@@ -2839,5 +2839,9 @@
   "paramsVarietyPlus": "Variety+",
   "paramsVarietyPlusHint": "Increase composition and sampling variety; remembered per model.",
   "promptsVibeSection": "Vibe Transfer",
-  "paramsVarietyPlusUnsupported": "Variety+ is only supported by V4 / V4.5 models."
+  "paramsVarietyPlusUnsupported": "Variety+ is only supported by V4 / V4.5 models.",
+  "settingsGroupBasic": "Basics",
+  "settingsGroupCreation": "Model & Creation",
+  "settingsGroupExtensions": "Extensions",
+  "settingsGroupSystem": "System"
 }

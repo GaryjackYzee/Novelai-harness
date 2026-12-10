@@ -56,10 +56,6 @@ String localizeHarnessError(AppLocalizations l10n, ErrorEvent event) =>
 mixin _StudioChatMixin on _StudioCore {
   Completer<void>? _chatCompletion;
 
-  /// 每 N 轮对话后在后台做一次轻量自动复盘（产品设计，保留）。
-  static const int _autoReflectEveryTurns = 12;
-  int _chatTurnsSinceReflection = 0;
-  bool _autoReflectionRunning = false;
 
   /// 立即全局刷新：仅用于低频结构变化 (消息列表变更 / 流开始结束 / 错误等)。
   /// 思考链与正文的高频增量由 [streamingText] 控制器局部刷新，
@@ -67,7 +63,7 @@ mixin _StudioChatMixin on _StudioCore {
   void _notifyNow() => notifyListeners();
 
   /// 当前 Agent 对话草稿输入文本
-  String get chatDraft => _chatDraft;
+  String get chatDraft => _chatComposer.draft;
 
   /// 回溯后待输入栏套用的草稿；没有待套用内容时为 null。
   ComposerRestore? get composerRestore => _composerRestore;
@@ -106,7 +102,7 @@ mixin _StudioChatMixin on _StudioCore {
   }) {
     final value = tag.trim();
     if (value.isEmpty) return;
-    final current = _chatDraft;
+    final current = _chatComposer.draft;
     final needsSpace =
         current.isNotEmpty && !RegExp(r'\s$').hasMatch(current);
     final inserted = needsSpace ? ' $value' : value;
@@ -125,7 +121,7 @@ mixin _StudioChatMixin on _StudioCore {
 
   void insertCharacterToChatInput(PromptComboEntry combo) {
     final mention = '${formatCharacterMention(combo.title)} ';
-    final current = _chatDraft;
+    final current = _chatComposer.draft;
     final needsSpace =
         current.isNotEmpty && !RegExp(r'\s$').hasMatch(current);
     final inserted = needsSpace ? ' $mention' : mention;
@@ -141,12 +137,7 @@ mixin _StudioChatMixin on _StudioCore {
 
   /// 更新 Agent 对话草稿输入文本 (300ms 防抖落盘)
   void updateChatDraft(String draft) {
-    if (_chatDraft == draft) return;
-    _chatDraft = draft;
-    _chatDraftSaveTimer?.cancel();
-    _chatDraftSaveTimer = Timer(const Duration(milliseconds: 300), () {
-      _configService.saveChatDraft(_chatDraft);
-    });
+    _chatComposer.update(draft);
   }
 
   /// 发送对话消息 (支持 Slash 命令行；[images] 为用户粘贴/上传的图片附件，
@@ -173,9 +164,7 @@ mixin _StudioChatMixin on _StudioCore {
     }
 
     // 发送消息后清空草稿
-    _chatDraft = '';
-    _chatDraftSaveTimer?.cancel();
-    unawaited(_configService.saveChatDraft(''));
+    _chatComposer.clear();
 
     // 1. 处理 Slash 指令 (指令内部可能发起网络请求，统一兜底避免未捕获异常)
     if (trimmed.startsWith('/')) {
@@ -302,97 +291,6 @@ mixin _StudioChatMixin on _StudioCore {
         unawaited(ChatQueueStore.instance.removeFirst());
         await sendChatMessage(next.content, images: next.images);
       }
-      _chatTurnsSinceReflection += 1;
-      if (_chatTurnsSinceReflection >= _autoReflectEveryTurns) {
-        _chatTurnsSinceReflection = 0;
-        unawaited(_runAutoReflection());
-      }
-    }
-  }
-
-  /// 后台自动复盘：不打断对话，把本轮区间内的主题、纠正与经验写回长期记忆。
-  Future<void> _runAutoReflection() async {
-    if (_autoReflectionRunning) return;
-    _autoReflectionRunning = true;
-    try {
-      final messages = _harness.messages
-          .where(
-            (message) =>
-                message.role == AgentRole.user ||
-                message.role == AgentRole.assistant,
-          )
-          .toList(growable: false);
-      if (messages.length < 6) return;
-      final recent = messages.length > 16
-          ? messages.sublist(messages.length - 16)
-          : messages;
-      final userTexts = <String>[];
-      final assistantTexts = <String>[];
-      for (final message in recent) {
-        final text = message.content.trim();
-        if (text.isEmpty) continue;
-        if (message.role == AgentRole.user) {
-          userTexts.add(text);
-        } else if (message.role == AgentRole.assistant) {
-          assistantTexts.add(text);
-        }
-      }
-      if (userTexts.isEmpty) return;
-      final topics = userTexts
-          .take(3)
-          .map((text) => text.length > 40 ? text.substring(0, 40) : text)
-          .join(' / ');
-      final correctionList = userTexts
-          .where(
-            (text) =>
-                text.contains('不对') ||
-                text.contains('错了') ||
-                text.contains('别') ||
-                text.contains('不要') ||
-                text.contains('应该是') ||
-                text.contains('改成'),
-          )
-          .take(3)
-          .map((text) => text.length > 40 ? text.substring(0, 40) : text)
-          .toList(growable: false);
-      final corrections = correctionList.join(' / ');
-      final assistantDigest = assistantTexts.isEmpty
-          ? ''
-          : assistantTexts.last.replaceAll(RegExp(r'\s+'), ' ');
-      final assistantSnippet = assistantDigest.length > 80
-          ? assistantDigest.substring(0, 80)
-          : assistantDigest;
-      final stamp = DateTime.now()
-          .toIso8601String()
-          .replaceFirst('T', ' ')
-          .substring(0, 16);
-      final buffer = StringBuffer('自动复盘 $stamp：');
-      buffer.write('近期主题：$topics');
-      if (assistantSnippet.isNotEmpty) {
-        buffer.write('；助手处理：$assistantSnippet');
-      }
-      if (corrections.isNotEmpty) {
-        buffer.write('；用户纠正：$corrections');
-      }
-      final existing = memoryEntries;
-      if (existing.any(
-        (entry) => entry.startsWith('自动复盘') && entry.contains(topics),
-      )) {
-        return;
-      }
-      await addMemoryEntry(buffer.toString());
-      await addReflection(
-        title: topics.isEmpty ? '自动复盘' : topics,
-        summary: buffer.toString(),
-        lessons: correctionList.isEmpty
-            ? <String>[if (assistantSnippet.isNotEmpty) assistantSnippet]
-            : correctionList,
-        source: 'auto',
-      );
-    } on Object {
-      // 后台复盘失败不影响对话。
-    } finally {
-      _autoReflectionRunning = false;
     }
   }
 

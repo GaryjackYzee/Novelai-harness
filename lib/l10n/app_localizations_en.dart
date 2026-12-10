@@ -5413,4 +5413,16 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get paramsVarietyPlusUnsupported =>
       'Variety+ is only supported by V4 / V4.5 models.';
+
+  @override
+  String get settingsGroupBasic => 'Basics';
+
+  @override
+  String get settingsGroupCreation => 'Model & Creation';
+
+  @override
+  String get settingsGroupExtensions => 'Extensions';
+
+  @override
+  String get settingsGroupSystem => 'System';
 }

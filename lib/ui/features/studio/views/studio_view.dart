@@ -22,6 +22,7 @@ import '../../../core/widgets/app_transitions.dart';
 import '../../../core/widgets/custom_title_bar.dart';
 import '../../../core/widgets/resizable_split_view.dart';
 import '../../../core/widgets/window_controls.dart';
+import '../../../../data/services/config_service.dart';
 import '../../settings/views/settings_dialog.dart';
 import '../view_models/studio_view_model.dart';
 import '../widgets/agent_chat_card.dart';
@@ -42,7 +43,9 @@ import '../widgets/source_gallery_view.dart';
 import '../widgets/studio_sidebar.dart';
 
 class StudioView extends StatefulWidget {
-  const StudioView({super.key});
+  const StudioView({super.key, this.initialConfig});
+
+  final AppConfig? initialConfig;
 
   /// 宽屏三栏工作台的最小可用宽度 (窄屏双层布局与宽屏三栏布局的唯一切换断点)。
   ///
@@ -122,7 +125,7 @@ class _StudioViewState extends State<StudioView> {
   @override
   void initState() {
     super.initState();
-    _viewModel = StudioViewModel();
+    _viewModel = StudioViewModel(initialConfig: widget.initialConfig);
     _viewModel.init();
     _mobilePageController = PageController(initialPage: 0);
     _wasGenerating = _viewModel.isGenerating;

@@ -261,13 +261,19 @@ class _SettingsDialogState extends State<SettingsDialog> {
     final screenSize = MediaQuery.sizeOf(context);
     final isNarrow = screenSize.width < 768;
 
-    final dialogWidth = isNarrow
+    // 桌面宽屏改为全页设置，避免 1600 宽时仍被 80% 对话框挤压。
+    final isFullPage = !isNarrow && screenSize.width >= 1100;
+    final dialogWidth = isFullPage
+        ? screenSize.width
+        : isNarrow
         ? screenSize.width
         : (screenSize.width * 0.8).clamp(520.0, 1600.0);
-    final dialogHeight = isNarrow
+    final dialogHeight = isFullPage
+        ? screenSize.height
+        : isNarrow
         ? screenSize.height
         : (screenSize.height * 0.8).clamp(400.0, 1200.0);
-    final borderRadius = isNarrow ? 0.0 : AppRadius.lg;
+    final borderRadius = isFullPage || isNarrow ? 0.0 : AppRadius.lg;
 
     return Focus(
       autofocus: true,
@@ -300,15 +306,15 @@ class _SettingsDialogState extends State<SettingsDialog> {
             decoration: BoxDecoration(
               color: colors.cardBackground,
               borderRadius: BorderRadius.circular(borderRadius),
-              border: isNarrow
+              border: isNarrow || isFullPage
                   ? null
                   : Border.all(color: colors.borderDefault),
-              boxShadow: isNarrow ? null : context.shadowDialog,
+              boxShadow: isNarrow || isFullPage ? null : context.shadowDialog,
             ),
             clipBehavior: Clip.antiAlias,
             child: SafeArea(
-              top: isNarrow,
-              bottom: isNarrow,
+              top: isNarrow || isFullPage,
+              bottom: isNarrow || isFullPage,
               child: isNarrow
                   ? Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -419,14 +425,47 @@ class _SettingsDialogState extends State<SettingsDialog> {
             ),
           ),
 
-          // 导航选项卡 (与窄屏顶部胶囊栏共用同一份分类清单)
-          for (var i = 0; i < _settingsTabIcons.length; i++)
-            _buildSidebarItem(
-              index: i,
-              icon: _settingsTabIcons[i],
-              label: _settingsTabLabel(l10n, i),
+          // 导航选项卡：按用途分组，减少八项平铺的扫描成本。
+          Expanded(
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (var i = 0; i < _settingsTabIcons.length; i++) ...[
+                    if (i == 0)
+                      _buildSidebarGroupLabel(l10n.settingsGroupBasic),
+                    if (i == 1)
+                      _buildSidebarGroupLabel(l10n.settingsGroupCreation),
+                    if (i == 3)
+                      _buildSidebarGroupLabel(l10n.settingsGroupExtensions),
+                    if (i == 5)
+                      _buildSidebarGroupLabel(l10n.settingsGroupSystem),
+                    _buildSidebarItem(
+                      index: i,
+                      icon: _settingsTabIcons[i],
+                      label: _settingsTabLabel(l10n, i),
+                    ),
+                  ],
+                ],
+              ),
             ),
+          ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildSidebarGroupLabel(String label) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontSize: 10,
+          fontWeight: FontWeight.w700,
+          letterSpacing: 0.6,
+          color: context.colors.textMuted,
+        ),
       ),
     );
   }

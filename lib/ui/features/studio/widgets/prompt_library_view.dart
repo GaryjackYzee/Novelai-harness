@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../../../data/models/prompt_library_models.dart';
 import '../../../../data/models/prompt_library_sync_models.dart';
 import '../../../../data/services/prompt_image_probe.dart';
+import '../../../../data/services/local_vector_search.dart';
 import '../../../../data/services/prompt_library_service.dart';
 import '../../../core/context_l10n.dart';
 import '../../../core/l10n/model_label_l10n.dart';
@@ -164,6 +165,16 @@ class _PromptLibraryViewState extends State<PromptLibraryView> {
     super.dispose();
   }
 
+  String _semanticTextOfEntry(PromptComboEntry entry) => [
+    entry.title,
+    entry.category,
+    entry.prompt,
+    entry.prefixPrompt,
+    entry.suffixPrompt,
+    entry.negativePrompt,
+    ...entry.tags,
+  ].join(' ');
+
   void _ensureDerivedData(List<PromptComboEntry> entries) {
     final entriesChanged = !identical(_cachedSourceEntries, entries);
     final customSignature = (_customCategories.toList()..sort()).join('\u0001');
@@ -186,6 +197,13 @@ class _PromptLibraryViewState extends State<PromptLibraryView> {
       _cachedCategories = catSet.toList(growable: false);
       _cachedCategoryCounts = counts;
       _cachedCustomCategorySignature = customSignature;
+      if (entriesChanged) {
+        unawaited(
+          LocalVectorSearch.instance.warmAsync(
+            entries.map(_semanticTextOfEntry),
+          ),
+        );
+      }
     }
 
     if (entriesChanged ||
@@ -198,34 +216,59 @@ class _PromptLibraryViewState extends State<PromptLibraryView> {
       if (!filterByCategory && !filterByQuery) {
         _cachedFilteredEntries = entries;
       } else {
-        _cachedFilteredEntries = entries
-            .where((e) {
-              if (filterByCategory && e.category.trim() != _selectedCategory) {
-                return false;
-              }
-              if (filterByQuery) {
-                final matchTitle = e.title.toLowerCase().contains(q);
-                final matchPrompt = e.prompt.toLowerCase().contains(q);
-                final matchPrefix = e.prefixPrompt.toLowerCase().contains(q);
-                final matchSuffix = e.suffixPrompt.toLowerCase().contains(q);
-                final matchNegative = e.negativePrompt.toLowerCase().contains(
-                  q,
-                );
-                final matchCategory = e.category.toLowerCase().contains(q);
-                final matchTags = e.tags.any((t) => t.toLowerCase().contains(q));
-                if (!matchTitle &&
-                    !matchPrompt &&
-                    !matchPrefix &&
-                    !matchSuffix &&
-                    !matchNegative &&
-                    !matchCategory &&
-                    !matchTags) {
-                  return false;
-                }
-              }
-              return true;
-            })
-            .toList(growable: false);
+        final candidates = entries.where((entry) {
+          return !filterByCategory ||
+              entry.category.trim() == _selectedCategory;
+        }).toList(growable: false);
+        bool lexicalMatch(PromptComboEntry entry) {
+          final matchTitle = entry.title.toLowerCase().contains(q);
+          final matchPrompt = entry.prompt.toLowerCase().contains(q);
+          final matchPrefix = entry.prefixPrompt.toLowerCase().contains(q);
+          final matchSuffix = entry.suffixPrompt.toLowerCase().contains(q);
+          final matchNegative = entry.negativePrompt.toLowerCase().contains(q);
+          final matchCategory = entry.category.toLowerCase().contains(q);
+          final matchTags = entry.tags.any(
+            (tag) => tag.toLowerCase().contains(q),
+          );
+          return matchTitle ||
+              matchPrompt ||
+              matchPrefix ||
+              matchSuffix ||
+              matchNegative ||
+              matchCategory ||
+              matchTags;
+        }
+
+        final filtered = filterByQuery
+            ? candidates.where(lexicalMatch).toList(growable: true)
+            : candidates;
+        if (filterByQuery && q.length >= 2) {
+          final lexicalIds = filtered.map((entry) => entry.id).toSet();
+          final semantic = LocalVectorSearch.instance.rank(
+            candidates,
+            _searchQuery,
+            _semanticTextOfEntry,
+            limit: 20,
+            minScore: 0.12,
+          );
+          final scores = <String, double>{
+            for (final hit in semantic) hit.item.id: hit.score,
+          };
+          final merged = <PromptComboEntry>[
+            ...filtered,
+            for (final hit in semantic)
+              if (!lexicalIds.contains(hit.item.id)) hit.item,
+          ];
+          merged.sort((a, b) {
+            final aScore = (scores[a.id] ?? 0) + (lexicalIds.contains(a.id) ? 1 : 0);
+            final bScore = (scores[b.id] ?? 0) + (lexicalIds.contains(b.id) ? 1 : 0);
+            if (aScore != bScore) return bScore.compareTo(aScore);
+            return a.title.compareTo(b.title);
+          });
+          _cachedFilteredEntries = merged;
+        } else {
+          _cachedFilteredEntries = filtered;
+        }
       }
 
       _cachedSourceEntries = entries;

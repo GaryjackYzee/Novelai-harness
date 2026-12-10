@@ -82,6 +82,13 @@ class SearchPromptLibraryTool extends AgentTool {
               'description': '按分类过滤',
             },
             'id': {'type': 'string', 'description': '精确条目 ID，传入时直接返回该条目的完整内容'},
+    'entry_id': {'type': 'string', 'description': 'id 的别名'},
+    'ids': {
+      'type': 'array',
+      'items': {'type': 'string'},
+      'description': '批量精确读取的条目 ID 列表',
+    },
+    'title': {'type': 'string', 'description': '按精确标题读取条目；未匹配时作为关键词搜索'},
             'offset': {
               'type': 'integer',
               'minimum': 0,
@@ -104,25 +111,75 @@ class SearchPromptLibraryTool extends AgentTool {
   ) async {
     final entries = getEntries();
 
-    // 1. 按 ID 精确读取
-    final id = args['id'] as String?;
-    if (id != null && id.trim().isNotEmpty) {
-      final match = entries.where((e) => e.id == id.trim()).toList();
-      if (match.isEmpty) {
+    // 1. 按 id / entry_id / ids 精确读取
+    final requestedIds = <String>[];
+    final seenIds = <String>{};
+    for (final raw in <Object?>[
+      args['id'],
+      args['entry_id'],
+      ...?(args['ids'] is List ? args['ids'] as List : null),
+    ]) {
+      final value = '${raw ?? ''}'.trim();
+      if (value.isNotEmpty && seenIds.add(value)) requestedIds.add(value);
+    }
+    if (requestedIds.isNotEmpty) {
+      final byId = <String, PromptComboEntry>{
+        for (final entry in entries) entry.id: entry,
+      };
+      final found = <PromptComboEntry>[];
+      final missing = <String>[];
+      for (final id in requestedIds) {
+        final entry = byId[id];
+        if (entry == null) {
+          missing.add(id);
+        } else {
+          found.add(entry);
+        }
+      }
+      if (found.isEmpty) {
         return ToolResult(
           toolCallId: toolCallId,
-          content: '未找到 ID 为 "$id" 的词库条目。可先不带参数搜索查看全部条目及其 ID。',
+          content:
+              '未找到 ID 为 ${missing.map((e) => '"$e"').join('、')} 的词库条目。'
+              '可先不带参数搜索查看全部条目及其 ID。',
           isError: true,
         );
       }
-      return ToolResult(
-        toolCallId: toolCallId,
-        content: '词库条目详情：\n${formatPromptComboEntry(match.first)}',
+      final buffer = StringBuffer(
+        found.length == 1
+            ? '词库条目详情：\n${formatPromptComboEntry(found.first)}'
+            : '词库条目详情 (共 ${found.length} 条)：\n'
+                  '${found.map(formatPromptComboEntry).join('\n\n')}',
       );
+      if (missing.isNotEmpty) {
+        buffer.write('\n未找到 ID：${missing.join('、')}。');
+      }
+      return ToolResult(toolCallId: toolCallId, content: buffer.toString());
+    }
+
+    // 1.5 get 时允许按标题精确读取，找不到再回退关键词搜索。
+    final rawTitle = (args['title'] as String?)?.trim() ?? '';
+    final explicitQuery = (args['query'] as String?)?.trim() ?? '';
+    if (explicitQuery.isEmpty && rawTitle.isNotEmpty) {
+      final lower = rawTitle.toLowerCase();
+      final exact = entries
+          .where((entry) => entry.title.trim().toLowerCase() == lower)
+          .toList(growable: false);
+      if (exact.isNotEmpty) {
+        return ToolResult(
+          toolCallId: toolCallId,
+          content: exact.length == 1
+              ? '词库条目详情：\n${formatPromptComboEntry(exact.first)}'
+              : '词库条目详情 (共 ${exact.length} 条)：\n'
+                    '${exact.map(formatPromptComboEntry).join('\n\n')}',
+        );
+      }
     }
 
     // 2. 关键词 + 分类过滤
-    final query = (args['query'] as String?)?.trim().toLowerCase() ?? '';
+    final query = (explicitQuery.isNotEmpty ? explicitQuery : rawTitle)
+        .trim()
+        .toLowerCase();
     final category = (args['category'] as String?)?.trim() ?? '';
 
     final filtered = entries.where((entry) {
@@ -1150,7 +1207,7 @@ class PromptLibraryTool extends AgentTool {
            'properties': {
              'action': {
                'type': 'string',
-               'enum': ['search', 'add', 'update', 'delete', 'set_preview'],
+               'enum': ['search', 'get', 'read', 'view', 'add', 'update', 'delete', 'set_preview'],
                'description':
                    '操作类型：search / add / update / delete / set_preview',
              },
@@ -1202,7 +1259,14 @@ class PromptLibraryTool extends AgentTool {
   ) async {
     final action = (args['action'] as String?)?.trim().toLowerCase() ?? '';
     return switch (action) {
-      'search' || 'list' => _searchTool.execute(toolCallId, args),
+      'search' ||
+      'get' ||
+      'read' ||
+      'view' ||
+      'detail' ||
+      'find' ||
+      'query' ||
+      'list' => _searchTool.execute(toolCallId, args),
       'add' => _addTool.execute(toolCallId, args),
       'update' => _updateTool.execute(toolCallId, args),
       'delete' || 'remove' => _deleteTool.execute(toolCallId, args),
@@ -1210,7 +1274,7 @@ class PromptLibraryTool extends AgentTool {
       _ => ToolResult(
         toolCallId: toolCallId,
         content:
-            '错误：prompt_library 的 action 必须是 search / add / update / delete / set_preview。',
+            '错误：prompt_library 的 action 必须是 search / get / add / update / delete / set_preview。',
         isError: true,
       ),
     };

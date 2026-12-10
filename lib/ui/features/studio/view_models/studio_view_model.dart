@@ -12,7 +12,6 @@ import '../../../../core/harness/context_memory.dart';
 import '../../../../core/harness/mcp/mcp_manager.dart';
 import '../../../../core/harness/mcp/mcp_models.dart';
 import '../../../../core/harness/tools/context_memory_tool.dart';
-import '../../../../core/harness/tools/reflection_tools.dart';
 import '../../../../core/harness/tools/wd14_tag_tool.dart';
 import '../../../../core/harness/tools/character_tag_tool.dart';
 import '../../../../core/harness/tools/grep_tool.dart';
@@ -50,7 +49,6 @@ import '../../../../core/harness/tools/studio_params_tool.dart';
 import '../../../../core/harness/tools/tool_path_guard.dart';
 import '../../../../core/harness/types.dart';
 import '../../../../data/models/novelai_models.dart';
-import '../../../../data/models/reflection_entry.dart';
 import '../../../../data/models/nai_account_pool.dart';
 import '../../../../data/models/comfyui_models.dart';
 import '../../../../data/models/prompt_library_models.dart';
@@ -60,6 +58,7 @@ import '../../../../data/repositories/novelai_repository.dart';
 import '../../../../data/services/anlas_calculator.dart';
 import '../../../../data/services/annotation_overlay_renderer.dart';
 import '../../../../data/services/config_service.dart';
+import '../../../../data/services/experience_memory_service.dart';
 import '../../../../data/services/model_settings_memory_service.dart';
 import '../../../../data/services/studio_reference_store.dart';
 import '../../../../data/services/reference_library_service.dart';
@@ -72,7 +71,6 @@ import '../../../../data/services/chat_queue_store.dart';
 import '../../../../data/services/image_privacy_settings.dart';
 import '../../../../data/models/style_preset.dart';
 import '../../../../data/services/wd14_online_service.dart';
-import '../../../../data/services/reflection_store.dart';
 import '../../../../data/services/comfyui_service.dart';
 import '../../../../data/services/image_file_store.dart';
 import '../../../../data/services/image_metadata_service.dart';
@@ -100,6 +98,8 @@ import 'board/board_controller.dart';
 import 'slash_command_dispatcher.dart';
 import 'streaming_controllers.dart';
 
+part 'chat/chat_composer_controller.dart';
+part 'chat/chat_session_controller.dart';
 part 'studio_vm_characters.dart';
 part 'studio_vm_chat.dart';
 part 'studio_vm_comfyui.dart';
@@ -184,12 +184,13 @@ mixin _StudioCore on ChangeNotifier {
   final ParamSnapshotJournal _paramJournal = ParamSnapshotJournal();
 
   /// 已保存的会话列表
-  List<SessionInfo> _sessions = [];
+  late final ChatSessionController _chatSession;
 
   /// 当前正在进行的对话流订阅 (支持 ESC 强行终止)
   StreamSubscription<HarnessEvent>? _chatSubscription;
 
   AppConfig _config = const AppConfig();
+  AppConfig? _initialConfig;
   NaiGenerationParams _params = const NaiGenerationParams(prompt: '');
 
   /// VM 侧本地化取词入口 (阶段 4C 数据层文案解耦)：
@@ -264,7 +265,6 @@ mixin _StudioCore on ChangeNotifier {
   String _defaultAccountId = '';
   final List<String> _memoryEntries = <String>[];
   final Map<String, Set<String>> _memoryEntrySessions = <String, Set<String>>{};
-  final List<ReflectionEntry> _reflections = <ReflectionEntry>[];
   final List<ChatBranch> _chatBranches = <ChatBranch>[];
   bool _hasUnseenLatest = false;
 
@@ -313,10 +313,9 @@ mixin _StudioCore on ChangeNotifier {
   Timer? _promptHeightsSaveTimer;
 
   /// Agent 对话草稿输入文本
-  String _chatDraft = '';
+  late final ChatComposerController _chatComposer;
 
   /// Agent 对话草稿输入防抖保存计时器
-  Timer? _chatDraftSaveTimer;
 
   /// 回溯后待放回输入框的草稿。输入栏消费后清空，避免会话切换后重复套用。
   ComposerRestore? _composerRestore;
@@ -357,7 +356,14 @@ mixin _StudioCore on ChangeNotifier {
 
   /// 参数持久化防抖计时器
   Timer? _paramSaveDebounceTimer;
+  bool _paramsDirty = false;
   Map<String, ModelSettingsMemory> _modelSettingsMemory = const {};
+  String _experienceMarkdown = '';
+
+  String get experienceMarkdown => _experienceMarkdown;
+
+  String? get experienceError =>
+      ExperienceMemoryService.instance.lastError;
 
   /// 全局配置防抖保存计时器
   Timer? _configSaveDebounceTimer;
@@ -634,7 +640,7 @@ mixin _StudioCore on ChangeNotifier {
   DateTime? get generationStartTime => _liveProgressController.startTime;
 
   /// 已保存的全部会话列表
-  List<SessionInfo> get sessions => List.unmodifiable(_sessions);
+  List<SessionInfo> get sessions => _chatSession.sessions;
 
   /// 当前活跃会话 ID
   String? get currentSessionId => _sessionLog.currentSessionId;
@@ -643,7 +649,7 @@ mixin _StudioCore on ChangeNotifier {
   SessionInfo? get currentSessionInfo {
     final id = currentSessionId;
     if (id == null) return null;
-    for (final s in _sessions) {
+    for (final s in _chatSession.sessions) {
       if (s.id == id) return s;
     }
     return null;
@@ -782,6 +788,7 @@ mixin _StudioCore on ChangeNotifier {
 
   /// UI、Agent、种子自动变更与修复偏好共用的防抖保存入口。
   void _scheduleParameterSave() {
+    _paramsDirty = true;
     _paramSaveDebounceTimer?.cancel();
     _paramSaveDebounceTimer = Timer(
       const Duration(milliseconds: 300),
@@ -792,6 +799,7 @@ mixin _StudioCore on ChangeNotifier {
   Future<void> _saveParameterSnapshot() {
     _paramSaveDebounceTimer?.cancel();
     _paramSaveDebounceTimer = null;
+    _paramsDirty = false;
     final generation = _params;
     final inpaint = _inpaintParams;
     _rememberCurrentModelSettings();
@@ -805,6 +813,7 @@ mixin _StudioCore on ChangeNotifier {
     );
     // 防抖回调的异常被记录；显式 flush 仍返回原始 Future，使关闭流程可重试。
     _lastParameterSave = save.catchError((Object error, StackTrace stack) {
+      _paramsDirty = true;
       debugPrint('工作台参数保存失败: $error');
     });
     return save;
@@ -812,7 +821,11 @@ mixin _StudioCore on ChangeNotifier {
 
   /// 取消防抖并等待前序写入完成，关闭窗口及测试重启前使用。
   Future<void> flushPendingParameterSave() async {
-    await _saveParameterSnapshot();
+    if (_paramsDirty || (_paramSaveDebounceTimer?.isActive ?? false)) {
+      await _saveParameterSnapshot();
+    } else {
+      await _lastParameterSave;
+    }
     await _lastReferenceSave;
   }
 
@@ -1506,40 +1519,6 @@ mixin _StudioCore on ChangeNotifier {
   List<ChatBranch> get chatBranches =>
       List<ChatBranch>.unmodifiable(_chatBranches);
 
-  List<ReflectionEntry> get reflections =>
-      List<ReflectionEntry>.unmodifiable(_reflections);
-
-  Future<ReflectionEntry> addReflection({
-    required String title,
-    required String summary,
-    List<String> lessons = const <String>[],
-    String source = 'reflect',
-  }) async {
-    final entry = ReflectionEntry(
-      id: 'r-${DateTime.now().millisecondsSinceEpoch}',
-      title: title.trim().isEmpty ? '未命名复盘' : title.trim(),
-      source: source,
-      summary: summary.trim(),
-      lessons: lessons
-          .where((item) => item.trim().isNotEmpty)
-          .map((item) => item.trim())
-          .toList(growable: false),
-      createdAt: DateTime.now(),
-      sessionId: currentSessionId ?? '',
-    );
-    _reflections.insert(0, entry);
-    if (_reflections.length > 200) _reflections.removeLast();
-    notifyListeners();
-    await ReflectionStore.instance.upsert(entry);
-    return entry;
-  }
-
-  Future<void> removeReflection(String id) async {
-    _reflections.removeWhere((item) => item.id == id);
-    notifyListeners();
-    await ReflectionStore.instance.remove(id);
-  }
-
   /// 跨会话长期记忆。
   List<String> get memoryEntries => List<String>.unmodifiable(_memoryEntries);
 
@@ -1548,11 +1527,13 @@ mixin _StudioCore on ChangeNotifier {
     if (value.isEmpty) return;
     final stored = value.length > 500 ? value.substring(0, 500) : value;
     _memoryEntries.insert(0, stored);
+    await ExperienceMemoryService.instance.observe(stored);
+    _experienceMarkdown = ExperienceMemoryService.instance.markdown;
     final sessionId = currentSessionId;
     if (sessionId != null && sessionId.isNotEmpty) {
       _memoryEntrySessions.putIfAbsent(stored, () => <String>{}).add(sessionId);
     }
-    while (_memoryEntries.length > 100) {
+    while (_memoryEntries.length > 300) {
       final removed = _memoryEntries.removeLast();
       _memoryEntrySessions.remove(removed);
     }
@@ -1577,6 +1558,8 @@ mixin _StudioCore on ChangeNotifier {
     final stored = value.length > 500 ? value.substring(0, 500) : value;
     final sessionIds = _memoryEntrySessions.remove(old);
     _memoryEntries[index] = stored;
+    await ExperienceMemoryService.instance.observe(stored);
+    _experienceMarkdown = ExperienceMemoryService.instance.markdown;
     if (sessionIds != null && sessionIds.isNotEmpty) {
       _memoryEntrySessions[stored] = sessionIds;
     }
@@ -1603,10 +1586,7 @@ mixin _StudioCore on ChangeNotifier {
           sessionIds.length == 1 &&
           sessionIds.contains(target);
     }).length;
-    final reflections = _reflections
-        .where((entry) => entry.sessionId == target)
-        .length;
-    return memory + reflections;
+    return memory;
   }
 
   /// 丢弃某个会话产生的长期记忆、梳理串与上下文笔记。
@@ -1620,7 +1600,6 @@ mixin _StudioCore on ChangeNotifier {
       for (final entry in _memoryEntrySessions.entries)
         entry.key: Set<String>.from(entry.value),
     };
-    final previousReflections = List<ReflectionEntry>.from(_reflections);
     var removedCount = 0;
     final remaining = <String>[];
     for (final entry in _memoryEntries) {
@@ -1639,15 +1618,7 @@ mixin _StudioCore on ChangeNotifier {
     _memoryEntries
       ..clear()
       ..addAll(remaining);
-    final removedReflections = _reflections
-        .where((entry) => entry.sessionId == target)
-        .toList(growable: false);
-    if (removedReflections.isNotEmpty) {
-      _reflections.removeWhere((entry) => entry.sessionId == target);
-      removedCount += removedReflections.length;
-    }
     try {
-      await ReflectionStore.instance.removeBySession(target);
       await _configService.saveMemoryEntries(_memoryEntries);
       await _configService.saveMemoryEntrySessions(_memoryEntrySessions);
     } on Object {
@@ -1657,16 +1628,6 @@ mixin _StudioCore on ChangeNotifier {
       _memoryEntrySessions
         ..clear()
         ..addAll(previousSessions);
-      _reflections
-        ..clear()
-        ..addAll(previousReflections);
-      for (final entry in removedReflections) {
-        try {
-          await ReflectionStore.instance.upsert(entry);
-        } on Object {
-          // 回滚尽力而为
-        }
-      }
       rethrow;
     }
     final contextCleared = await _sessionLog.clearSessionContextState(target);
@@ -2096,6 +2057,7 @@ class StudioViewModel extends ChangeNotifier
 
   StudioViewModel({
     ConfigService? configService,
+    AppConfig? initialConfig,
     NovelAiRepository? repository,
     PromptLibraryService? promptLibraryService,
     PromptLibrarySyncService? promptLibrarySyncService,
@@ -2104,6 +2066,12 @@ class StudioViewModel extends ChangeNotifier
   }) {
     // Mixin 的 late final 字段无法进初始化列表，统一在构造体内注入
     _configService = configService ?? ConfigService.shared;
+    _chatComposer = ChatComposerController(
+      saveDraft: _configService.saveChatDraft,
+    );
+    _chatSession = ChatSessionController();
+    _initialConfig = initialConfig;
+    if (initialConfig != null) _config = initialConfig;
     _ownsRepository = repository == null;
     // 本地 fork：NovelAI 请求走可配置网络代理通道
     _repository =
@@ -2206,14 +2174,18 @@ class StudioViewModel extends ChangeNotifier
     // 安卓存储目录探测失败时降级为容错加载，配合下方 storageDegraded 横幅提示，
     // 而不是在启动阶段直接抛出到 runApp 之前。
     var storageDegraded = false;
-    try {
-      _config = await _configService.loadConfig();
-    } catch (_) {
-      storageDegraded = true;
+    if (_initialConfig != null) {
+      _config = _initialConfig!;
+    } else {
       try {
-        _config = await _configService.loadConfigTolerant();
+        _config = await _configService.loadConfig();
       } catch (_) {
-        _config = const AppConfig();
+        storageDegraded = true;
+        try {
+          _config = await _configService.loadConfigTolerant();
+        } catch (_) {
+          _config = const AppConfig();
+        }
       }
     }
     NetworkProxyService.instance.configureFromConfig(_config);
@@ -2311,6 +2283,9 @@ class StudioViewModel extends ChangeNotifier
     _memoryEntrySessions
       ..clear()
       ..addAll(await _configService.loadMemoryEntrySessions());
+    await ExperienceMemoryService.instance.load();
+    await ExperienceMemoryService.instance.observeAll(_memoryEntries);
+    _experienceMarkdown = ExperienceMemoryService.instance.markdown;
     _chatBranches
       ..clear()
       ..addAll(
@@ -2321,26 +2296,9 @@ class StudioViewModel extends ChangeNotifier
     _memoryEntrySessions.removeWhere(
       (text, _) => !_memoryEntries.contains(text),
     );
-    _reflections.clear();
     try {
-      _reflections.addAll(await ReflectionStore.instance.list());
-    } on Object {
+      } on Object {
       // 数据库不可用时回退为空（测试环境没有 path_provider）。
-    }
-    if (_reflections.isEmpty) {
-      final legacy = await _configService.loadReflectionEntries();
-      for (final raw in legacy) {
-        try {
-          final entry = ReflectionEntry.decode(raw);
-          await ReflectionStore.instance.upsert(entry);
-          _reflections.add(entry);
-        } on Object {
-          // 跳过无法迁移的旧条目
-        }
-      }
-      if (legacy.isNotEmpty) {
-        await _configService.saveReflectionEntries(const <String>[]);
-      }
     }
     _syncVmLocale();
     if (storageDegraded) {
@@ -2391,7 +2349,7 @@ class StudioViewModel extends ChangeNotifier
     _characterNegativePromptHeight = promptHeights.characterNegative;
 
     // 加载 Agent 对话草稿
-    _chatDraft = await _configService.loadChatDraft();
+    _chatComposer.restore(await _configService.loadChatDraft());
 
     // 加载词组合库
     await loadPromptLibrary();
@@ -3227,7 +3185,7 @@ class StudioViewModel extends ChangeNotifier
     _splitWidthSaveTimer?.cancel();
     _uiZoomSaveTimer?.cancel();
     _promptHeightsSaveTimer?.cancel();
-    _chatDraftSaveTimer?.cancel();
+    _chatComposer.dispose();
     _chatSubscription?.cancel();
     // 瞬态控制器随宿主一起释放
     _streamingText.dispose();

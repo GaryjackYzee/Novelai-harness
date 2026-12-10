@@ -364,20 +364,12 @@ void main() {
         if (turn == 1) {
           // 预设白名单为空，但基础工具应全局放行出现在工具表中
           expect(tools.map((tool) => tool.name), contains('memory'));
-          expect(tools.map((tool) => tool.name), contains('reflection'));
           return <HarnessEvent>[
             ToolCallEvent(
               const ToolCall(
                 id: 'call-memory',
                 name: 'memory',
                 arguments: <String, dynamic>{'action': 'search', 'query': '银发'},
-              ),
-            ),
-            ToolCallEvent(
-              const ToolCall(
-                id: 'call-reflection',
-                name: 'reflection',
-                arguments: <String, dynamic>{'action': 'search', 'query': '光影'},
               ),
             ),
           ];
@@ -400,10 +392,9 @@ void main() {
 
       final events = await harness.send('开始任务').toList();
       final results = events.whereType<ToolResultEvent>().toList();
-      expect(results, hasLength(2));
+      expect(results, hasLength(1));
       expect(results.every((event) => !event.result.isError), isTrue);
       expect(results.first.result.content, contains('用户偏好银发'));
-      expect(results.last.result.content, contains('r-1'));
       expect(harness.messages.last.content, '已检索完记忆与复盘');
     });
 
@@ -434,9 +425,7 @@ void main() {
       // 明确指令：先查记忆/资料库，结束写回 memory / reflection
       expect(prompt, contains('memory search'));
       expect(prompt, contains('library_query'));
-      expect(prompt, contains('reflection search'));
       expect(prompt, contains('memory add'));
-      expect(prompt, contains('reflection add'));
     });
 
     test('未注入或回调异常时系统提示退化为无摘要且不抛错', () {
@@ -456,5 +445,20 @@ void main() {
       final throwingProvider = harness.buildSystemPrompt(preset);
       expect(throwingProvider, isNot(contains('<user_memory>')));
     });
+  });
+
+  test('experience archive is injected into the system prompt', () {
+    final harness = AgentHarness(tools: ToolRegistry());
+    harness.experienceProvider = () => '# 用户经验档案\n- 偏好冷色光影';
+    final prompt = harness.buildSystemPrompt(
+      const AgentPreset(
+        id: 'restricted',
+        name: 'Restricted',
+        description: '',
+        systemPrompt: '',
+      ),
+    );
+    expect(prompt, contains('<experience_memory>'));
+    expect(prompt, contains('偏好冷色光影'));
   });
 }

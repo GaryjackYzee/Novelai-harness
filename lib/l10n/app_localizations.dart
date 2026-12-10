@@ -9416,6 +9416,30 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'当前模型不支持 Variety+（仅 V4 / V4.5）。'**
   String get paramsVarietyPlusUnsupported;
+
+  /// No description provided for @settingsGroupBasic.
+  ///
+  /// In zh, this message translates to:
+  /// **'基础'**
+  String get settingsGroupBasic;
+
+  /// No description provided for @settingsGroupCreation.
+  ///
+  /// In zh, this message translates to:
+  /// **'模型与创作'**
+  String get settingsGroupCreation;
+
+  /// No description provided for @settingsGroupExtensions.
+  ///
+  /// In zh, this message translates to:
+  /// **'扩展'**
+  String get settingsGroupExtensions;
+
+  /// No description provided for @settingsGroupSystem.
+  ///
+  /// In zh, this message translates to:
+  /// **'系统'**
+  String get settingsGroupSystem;
 }
 
 class _AppLocalizationsDelegate

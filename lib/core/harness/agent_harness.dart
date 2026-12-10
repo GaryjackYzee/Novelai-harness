@@ -226,6 +226,9 @@ class AgentHarness {
   /// 未注入时退化为“无长期记忆”，不影响正常对话。
   List<String> Function()? memoryEntriesProvider;
 
+  /// 自动归档的用户经验 Markdown；不随 memory 300 条滚动丢失。
+  String Function()? experienceProvider;
+
   /// 系统提示中最多注入的长期记忆条数，避免 prompt 膨胀。
   static const int maxInjectedMemoryEntries = MemoryTool.maxPromptEntries;
 
@@ -236,7 +239,6 @@ class AgentHarness {
   static const Set<String> _alwaysAllowedTools = {
     PresetToolKeys.libraryQuery,
     PresetToolKeys.memory,
-    PresetToolKeys.reflection,
     PresetToolKeys.wd14Tag,
     PresetToolKeys.grep,
   };
@@ -356,20 +358,28 @@ class AgentHarness {
         '再 read 按相对路径分页读取，或用 search 搜索关键词；不要臆测未读取的内容。',
       );
     }
+    final experience = experienceProvider?.call().trim() ?? '';
+    if (experience.isNotEmpty) {
+      buffer.writeln(
+        '\n<experience_memory>\n'
+        '用户经验档案（由长期记忆自动归档，优先采用其中稳定偏好与热点）：\n'
+        '$experience\n'
+        '</experience_memory>',
+      );
+    }
     final memoryEntries = _memoryEntriesForPrompt();
     if (memoryEntries.isNotEmpty ||
         enabledTools.any(
           (tool) =>
-              tool.name == PresetToolKeys.memory ||
-              tool.name == PresetToolKeys.reflection,
+              tool.name == PresetToolKeys.memory,
         )) {
       buffer.writeln(
         '\n【长期记忆与检索】'
         '开始任务前先检索：用 memory search 或 memory list 查用户长期偏好，'
         '需要资料时用 library_query 的 tree/find/digest/read/search，'
-        '历史复盘用 reflection search；查到的结论直接采用，不要重复询问用户。'
+        '用户经验档案已随系统提示注入，直接采用，不要重复询问用户。'
         '任务结束前把稳定的用户偏好与结论用 memory add 记下来，'
-        '把可复用的经验与教训用 reflection add 写入梳理串；'
+        '把稳定经验继续沉淀到用户经验档案；'
         '只在确有长期价值时写入，避免刷屏。',
       );
       if (memoryEntries.isNotEmpty) {

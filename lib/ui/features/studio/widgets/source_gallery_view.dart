@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:collection';
-import 'dart:isolate';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -10,11 +9,7 @@ import 'package:path/path.dart' as p;
 import '../../../../data/models/aitag_models.dart';
 import '../../../../data/models/danbooru_models.dart';
 import '../../../../data/models/nai_image_result.dart';
-import '../../../../data/models/nai_generation_params.dart';
-import '../../../../data/repositories/novelai_repository.dart';
-import '../../../../data/services/image_thumbnail_service.dart';
 import '../../../../data/models/codex_models.dart';
-import '../../../../data/models/reflection_entry.dart';
 import '../../../../data/models/nai_catalog.dart';
 import '../../../../data/models/nai_character_prompt.dart';
 import '../../../../data/models/source_favorite.dart';
@@ -32,6 +27,7 @@ import '../../../core/widgets/app_confirm_dialog.dart';
 import 'chat_image_attachment.dart';
 import 'image_lightbox.dart';
 import 'proxy_feature_switch.dart';
+import '../view_models/canvas/local_gallery_controller.dart';
 import '../view_models/studio_view_model.dart';
 
 /// 卡片缩略图解码宽度：避免每张图都按原始分辨率进 ImageCache。
@@ -174,12 +170,7 @@ class _SourceGalleryViewState extends State<SourceGalleryView> {
 
   List<CodexPack> _packs = <CodexPack>[];
   String _packId = 'nai5_community_pack';
-  List<NaiGeneratedImage> _localImages = <NaiGeneratedImage>[];
-  bool _localScanning = false;
-  int _localScanEpoch = 0;
-  final Map<String, Future<Uint8List?>> _localThumbFutures = {};
-  final LinkedHashMap<String, Uint8List> _localThumbBytes =
-      LinkedHashMap<String, Uint8List>();
+  late final LocalGalleryController _localGallery;
   bool _favoritesOnly = false;
   List<LibraryMatch>? _libraryMatches;
   bool _librarySearching = false;
@@ -201,6 +192,10 @@ class _SourceGalleryViewState extends State<SourceGalleryView> {
         widget.danbooruFavoriteStore ?? DanbooruFavoriteStore.instance;
     _sourceFavorites =
         widget.sourceFavoriteStore ?? SourceFavoriteStore.instance;
+    _localGallery = LocalGalleryController(
+      saveDirectory: () => widget.viewModel.config.saveDirectory,
+      historyEntries: () => widget.viewModel.gallery,
+    )..addListener(_onLocalGalleryChanged);
     _scroll.addListener(_onScroll);
     _loadFirst();
     _loadDanbooruFavorites();
@@ -209,6 +204,9 @@ class _SourceGalleryViewState extends State<SourceGalleryView> {
 
   @override
   void dispose() {
+    _localGallery
+      ..removeListener(_onLocalGalleryChanged)
+      ..dispose();
     _scroll
       ..removeListener(_onScroll)
       ..dispose();
@@ -216,93 +214,15 @@ class _SourceGalleryViewState extends State<SourceGalleryView> {
     super.dispose();
   }
 
+  void _onLocalGalleryChanged() {
+    if (mounted) setState(() {});
+  }
+
   void _onScroll() {
     if (!_scroll.hasClients || _loading) return;
     if (_scroll.position.pixels >= _scroll.position.maxScrollExtent - 600) {
       _loadMore();
     }
-  }
-
-  Future<void> _scanLocalImages() async {
-    final epoch = ++_localScanEpoch;
-    final saveDir = widget.viewModel.config.saveDirectory.trim();
-    if (saveDir.isEmpty) {
-      if (mounted) setState(() => _localImages = <NaiGeneratedImage>[]);
-      return;
-    }
-    setState(() => _localScanning = true);
-    final historyByPath = <String, NaiGeneratedImage>{};
-    for (final image in widget.viewModel.gallery) {
-      final path = image.displayFilePath;
-      if (path != null && path.isNotEmpty) historyByPath[path] = image;
-    }
-    final scanned = <NaiGeneratedImage>[];
-    try {
-      final files = await Isolate.run(() => _scanLocalImagePaths(saveDir));
-      for (final file in files) {
-        final path = file['path']! as String;
-        final known = historyByPath[path];
-        if (known != null) {
-          scanned.add(known);
-          continue;
-        }
-        scanned.add(
-          NaiGeneratedImage(
-            id: 'local:$path',
-            bytes: Uint8List(0),
-            localFilePath: path,
-            params: const NaiGenerationParams(prompt: ''),
-            createdAt: DateTime.fromMillisecondsSinceEpoch(
-              file['modified']! as int,
-            ),
-            seed: 0,
-            isOpusFree: false,
-          ),
-        );
-      }
-    } on Object {
-      // 目录不可读时保留已有列表。
-    }
-    scanned.sort((a, b) => b.createdAt.compareTo(a.createdAt));
-    if (!mounted || epoch != _localScanEpoch) return;
-    setState(() {
-      _localImages = scanned;
-      _localScanning = false;
-    });
-  }
-
-  Future<Uint8List?> _localThumb(NaiGeneratedImage image) {
-    final existing = image.thumbnailBytes;
-    if (existing != null && existing.isNotEmpty) return Future.value(existing);
-    final path = image.displayFilePath;
-    if (path == null || path.isEmpty) return Future.value(null);
-    final cached = _localThumbBytes.remove(path);
-    if (cached != null) {
-      _localThumbBytes[path] = cached;
-      return Future.value(cached);
-    }
-    final future = _localThumbFutures.putIfAbsent(
-      path,
-      () => ImageThumbnailService.load(
-        sourcePath: path,
-        cacheDirectory: NovelAiRepository.thumbnailDirOf(
-          widget.viewModel.config.saveDirectory,
-        ),
-      ).then((bytes) {
-        if (bytes != null && bytes.isNotEmpty) {
-          _localThumbBytes.remove(path);
-          _localThumbBytes[path] = bytes;
-          while (_localThumbBytes.length > 320) {
-            _localThumbBytes.remove(_localThumbBytes.keys.first);
-          }
-        }
-        return bytes;
-      }),
-    );
-    while (_localThumbFutures.length > 600) {
-      _localThumbFutures.remove(_localThumbFutures.keys.first);
-    }
-    return future;
   }
 
   Future<void> _loadFirst() async {
@@ -320,7 +240,7 @@ class _SourceGalleryViewState extends State<SourceGalleryView> {
     } else if (_tab == 1) {
       await _loadCodexFirst();
     } else if (_tab == 2) {
-      await _scanLocalImages();
+      await _localGallery.scan();
     } else if (_tab == 5) {
       _danbooruPosts = <DanbooruPost>[];
       _danbooruPage = 1;
@@ -1002,7 +922,6 @@ class _SourceGalleryViewState extends State<SourceGalleryView> {
               1 => _buildCodexGrid(context),
               2 => _buildLocalGrid(context),
               3 => _buildLibraryTab(context),
-              4 => _buildReflectionTab(context),
               7 => _buildMemoryTab(context),
               6 => _buildFavoritesTab(context),
               _ => _buildDanbooruGrid(context),
@@ -1071,12 +990,6 @@ class _SourceGalleryViewState extends State<SourceGalleryView> {
                         label: Text(l10n.sourcesLibrary),
                         selected: _tab == 3,
                         onSelected: (_) => _switchTab(3),
-                      ),
-                      const SizedBox(width: 8),
-                      ChoiceChip(
-                        label: Text(l10n.sourcesReflections),
-                        selected: _tab == 4,
-                        onSelected: (_) => _switchTab(4),
                       ),
                       const SizedBox(width: 8),
                       ChoiceChip(
@@ -1581,10 +1494,10 @@ class _SourceGalleryViewState extends State<SourceGalleryView> {
     final l10n = context.l10n;
     final viewModel = widget.viewModel;
     final fallback = _favoritesOnly ? viewModel.favoriteImages : viewModel.gallery;
-    final all = _localImages.isEmpty ? fallback : _localImages;
+    final all = _localGallery.images.isEmpty ? fallback : _localGallery.images;
     if (all.isEmpty) {
       return Center(
-        child: _localScanning
+        child: _localGallery.scanning
             ? const CircularProgressIndicator(strokeWidth: 2)
             : Text(
                 l10n.sourcesEmpty,
@@ -1597,7 +1510,7 @@ class _SourceGalleryViewState extends State<SourceGalleryView> {
     }
     return Column(
       children: [
-        if (_localScanning) const LinearProgressIndicator(minHeight: 2),
+        if (_localGallery.scanning) const LinearProgressIndicator(minHeight: 2),
         Expanded(
           child: GridView.builder(
             controller: _scroll,
@@ -1613,7 +1526,7 @@ class _SourceGalleryViewState extends State<SourceGalleryView> {
               final image = all[index];
               return _LocalGridCard(
                 image: image,
-                thumbnail: _localThumb(image),
+                thumbnail: _localGallery.thumbnailFor(image),
                 favorite: viewModel.isFavoriteImage(image.id),
                 onFavorite: () => viewModel.toggleFavoriteImage(image.id),
                 onTap: () => showImageLightbox(
@@ -1917,9 +1830,53 @@ class _SourceGalleryViewState extends State<SourceGalleryView> {
         if (query.isEmpty || entries[index].toLowerCase().contains(query))
           (index, entries[index]),
     ];
+    final experience = widget.viewModel.experienceMarkdown.trim();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (experience.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 2),
+            child: Card(
+              margin: EdgeInsets.zero,
+              child: ExpansionTile(
+                tilePadding: const EdgeInsets.symmetric(horizontal: 12),
+                childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+                title: Text(
+                  '用户经验档案',
+                  style: TextStyle(fontSize: 12, color: colors.textPrimary),
+                ),
+                subtitle: Text(
+                  widget.viewModel.experienceError == null
+                      ? '自动归档，不随记忆 300 条滚动'
+                      : '经验档案写入失败：${widget.viewModel.experienceError}',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 10,
+                    color: widget.viewModel.experienceError == null
+                        ? colors.textMuted
+                        : colors.error,
+                  ),
+                ),
+                children: [
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 220),
+                    child: SingleChildScrollView(
+                      child: SelectableText(
+                        experience,
+                        style: TextStyle(
+                          fontSize: 11,
+                          height: 1.4,
+                          color: colors.textSecondary,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 4, 8, 4),
           child: Row(
@@ -2091,126 +2048,6 @@ class _SourceGalleryViewState extends State<SourceGalleryView> {
       await widget.viewModel.clearMemoryEntries();
       if (mounted) setState(() {});
     }
-  }
-
-  Widget _buildReflectionTab(BuildContext context) {
-    final l10n = context.l10n;
-    final colors = context.colors;
-    final entries = widget.viewModel.reflections;
-    if (entries.isEmpty) {
-      return Center(
-        child: Text(
-          l10n.sourcesReflectionEmpty,
-          style: TextStyle(color: colors.textSecondary, fontSize: 12),
-        ),
-      );
-    }
-    return ListView.builder(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      itemCount: entries.length,
-      itemBuilder: (context, index) {
-        final entry = entries[index];
-        return ListTile(
-          dense: true,
-          leading: const Icon(Icons.auto_awesome_outlined, size: 18),
-          title: Text(
-            entry.title,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-          subtitle: Text(
-            '${entry.source} · ${entry.createdAt.toLocal().toString().substring(0, 16)}',
-            style: TextStyle(fontSize: 10, color: colors.textSecondary),
-          ),
-          trailing: IconButton(
-            tooltip: l10n.close,
-            onPressed: () => widget.viewModel.removeReflection(entry.id),
-            icon: const Icon(Icons.delete_outline, size: 16),
-          ),
-          onTap: () => _showReflection(context, entry),
-        );
-      },
-    );
-  }
-
-  Future<void> _showReflection(
-    BuildContext context,
-    ReflectionEntry entry,
-  ) async {
-    await showDialog<void>(
-      context: context,
-      builder: (dialogContext) => Dialog(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 760, maxHeight: 700),
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        entry.title,
-                        style: const TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                    IconButton(
-                      onPressed: () => Navigator.of(dialogContext).pop(),
-                      icon: const Icon(Icons.close, size: 18),
-                    ),
-                  ],
-                ),
-                Text(
-                  '${entry.source} · ${entry.createdAt.toLocal().toString().substring(0, 16)}',
-                  style: TextStyle(
-                    fontSize: 10,
-                    color: context.colors.textSecondary,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Flexible(
-                  child: SingleChildScrollView(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        SelectableText(
-                          entry.summary,
-                          style: const TextStyle(fontSize: 12),
-                        ),
-                        const SizedBox(height: 8),
-                        if (entry.lessons.isEmpty)
-                          Text(
-                            context.l10n.reflectionNoLessons,
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: context.colors.textMuted,
-                            ),
-                          )
-                        else
-                          for (
-                            var index = 0;
-                            index < entry.lessons.length;
-                            index += 1
-                          )
-                            Text(
-                              '${index + 1}. ${entry.lessons[index]}',
-                              style: const TextStyle(fontSize: 12),
-                            ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
   }
 
   Future<void> _openAitagDetail(AitagWork work) async {
@@ -3861,45 +3698,4 @@ class _CodexDetailDialogState extends State<_CodexDetailDialog> {
       ),
     );
   }
-}
-
-List<Map<String, Object>> _scanLocalImagePaths(String saveDir) {
-  final result = <Map<String, Object>>[];
-  final cacheSegment = '${p.separator}${NovelAiRepository.kCacheDirName}${p.separator}';
-  final thumbSegment = '${p.separator}thumbnails${p.separator}';
-  try {
-    for (final entity in Directory(saveDir).listSync(
-      recursive: true,
-      followLinks: false,
-    )) {
-      if (entity is! File) continue;
-      final lower = entity.path.toLowerCase();
-      if (!lower.endsWith('.png') &&
-          !lower.endsWith('.jpg') &&
-          !lower.endsWith('.jpeg') &&
-          !lower.endsWith('.webp')) {
-        continue;
-      }
-      if (lower.contains(cacheSegment) ||
-          lower.contains(thumbSegment) ||
-          lower.endsWith('_raw.png') ||
-          lower.endsWith('_raw.jpg') ||
-          lower.endsWith('_raw.webp')) {
-        continue;
-      }
-      FileStat stat;
-      try {
-        stat = entity.statSync();
-      } on Object {
-        continue;
-      }
-      result.add({
-        'path': entity.path,
-        'modified': stat.modified.millisecondsSinceEpoch,
-      });
-    }
-  } on Object {
-    // 返回已收集部分。
-  }
-  return result;
 }

@@ -19,6 +19,23 @@ Future<T> _withToolTimeout<T>(Future<T> future, Duration timeout) async {
 /// 数据源为 SAkizuki/DanbooruSearch (HF Space 公开 API)，基于 4 维语义向量
 /// 匹配，支持模糊描述、拼写容错与中文查词。适合把「想要什么画面」的
 /// 自然语言转成 Danbooru 标签，与离线词库的前缀补全互补。
+List<String> _parseSeedTags(Object? raw) {
+  if (raw is List) {
+    return raw
+        .map((value) => value.toString().trim())
+        .where((value) => value.isNotEmpty)
+        .toList(growable: false);
+  }
+  if (raw is String) {
+    return raw
+        .split(RegExp(r'[,，]'))
+        .map((value) => value.trim())
+        .where((value) => value.isNotEmpty)
+        .toList(growable: false);
+  }
+  return const <String>[];
+}
+
 class DanbooruSearchTagsTool extends AgentTool {
   final DanbooruSearchService _service;
 
@@ -158,13 +175,7 @@ class DanbooruRelatedTagsTool extends AgentTool {
     String toolCallId,
     Map<String, dynamic> args,
   ) async {
-    final rawTags = args['tags'];
-    final tags = rawTags is List
-        ? rawTags
-              .map((e) => e.toString().trim())
-              .where((t) => t.isNotEmpty)
-              .toList()
-        : <String>[];
+    final tags = _parseSeedTags(args['tags']);
     if (tags.isEmpty) {
       return ToolResult(
         toolCallId: toolCallId,
@@ -281,13 +292,7 @@ class DanbooruRecommendArtistsTool extends AgentTool {
     String toolCallId,
     Map<String, dynamic> args,
   ) async {
-    final rawTags = args['tags'];
-    final tags = rawTags is List
-        ? rawTags
-              .map((e) => e.toString().trim())
-              .where((t) => t.isNotEmpty)
-              .toList()
-        : <String>[];
+    final tags = _parseSeedTags(args['tags']);
     if (tags.isEmpty) {
       return ToolResult(
         toolCallId: toolCallId,
@@ -389,7 +394,14 @@ class DanbooruTagsTool extends AgentTool {
              },
              'query': {'type': 'string', 'description': '检索关键词或前缀 (search / suggest)'},
              'tags': {
-               'description': '参考标签列表或逗号分隔字符串 (related / artists)',
+               'description': '参考标签：数组或逗号分隔字符串 (related / artists)',
+               'oneOf': [
+                 {
+                   'type': 'array',
+                   'items': {'type': 'string'},
+                 },
+                 {'type': 'string'},
+               ],
              },
              'category': {'type': 'string', 'description': '可选标签分类过滤 (search / related)'},
              'limit': {'type': 'integer', 'description': '返回数量上限'},

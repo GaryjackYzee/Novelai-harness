@@ -2,28 +2,27 @@ part of 'studio_view_model.dart';
 
 /// 会话列表 / 切换 / 新建 / 删除 / 回溯
 mixin _StudioSessionsMixin on _StudioCore {
-  int _sessionNavigationEpoch = 0;
 
   /// 刷新会话列表
   @override
   Future<void> refreshSessions() async {
     if (_disposed || !_sessionLog.isInitialized) return;
-    _sessions = await _sessionLog.listSessions();
+    _chatSession.setSessions(await _sessionLog.listSessions());
     if (_disposed) return;
     notifyListeners();
   }
 
   /// 切换至指定会话
   Future<void> switchSession(String sessionId) async {
-    final epoch = ++_sessionNavigationEpoch;
+    final epoch = _chatSession.beginNavigation();
     if (_isChatStreaming) {
       await abortChat();
     }
     _harness.memoryChanged();
     await _sessionLog.flush();
-    if (epoch != _sessionNavigationEpoch) return;
+    if (!_chatSession.isCurrent(epoch)) return;
     final snapshot = await _sessionLog.loadSessionAsync(sessionId);
-    if (epoch != _sessionNavigationEpoch) return;
+    if (!_chatSession.isCurrent(epoch)) return;
     if (snapshot != null) {
       _harness.setMessages(snapshot.messages);
       _harness.restoreContextState(_sessionLog.loadContextState());
@@ -59,14 +58,14 @@ mixin _StudioSessionsMixin on _StudioCore {
   /// 创建全新会话
   @override
   Future<void> createNewSession({String? title}) async {
-    final epoch = ++_sessionNavigationEpoch;
+    final epoch = _chatSession.beginNavigation();
     if (_isChatStreaming) {
       await abortChat();
     }
     _harness.memoryChanged();
-    if (epoch != _sessionNavigationEpoch) return;
+    if (!_chatSession.isCurrent(epoch)) return;
     await _sessionLog.createSession(title: title);
-    if (epoch != _sessionNavigationEpoch) return;
+    if (!_chatSession.isCurrent(epoch)) return;
     _harness.setMessages([]);
     _sessionModelUsage = {};
     _paramJournal.reset(_params);
@@ -83,7 +82,7 @@ mixin _StudioSessionsMixin on _StudioCore {
   Future<void> deleteSessions(Iterable<String> sessionIds) async {
     final ids = sessionIds.toSet();
     if (ids.isEmpty) return;
-    _sessionNavigationEpoch++;
+    _chatSession.invalidate();
     final isCurrent = ids.contains(currentSessionId);
     if (isCurrent && _isChatStreaming) await abortChat();
     if (isCurrent) _harness.memoryChanged();
@@ -266,7 +265,7 @@ mixin _StudioSessionsMixin on _StudioCore {
   /// 保留当前草稿文字，附件列表由输入栏按 composerRestore 重建。
   void attachImageToAgentComposer(AgentMessageImage image) {
     _publishComposerRestore(
-      _chatDraft,
+      _chatComposer.draft,
       <AgentMessageImage>[image],
       appendImages: true,
     );
@@ -305,8 +304,7 @@ mixin _StudioSessionsMixin on _StudioCore {
       images: List<AgentMessageImage>.unmodifiable(images),
       appendImages: appendImages,
     );
-    _chatDraft = text;
-    _chatDraftSaveTimer?.cancel();
+    _chatComposer.restore(text);
     unawaited(_configService.saveChatDraft(text));
   }
 }

@@ -160,11 +160,7 @@ mixin _StudioLayoutMixin on _StudioCore {
         characterNegative: _characterNegativePromptHeight,
       );
     }
-    final draftTimer = _chatDraftSaveTimer;
-    if (draftTimer != null && draftTimer.isActive) {
-      draftTimer.cancel();
-      await _configService.saveChatDraft(_chatDraft);
-    }
+    await _chatComposer.flush();
   }
 
   @override
