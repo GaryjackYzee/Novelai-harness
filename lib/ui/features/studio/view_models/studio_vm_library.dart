@@ -286,10 +286,41 @@ mixin _StudioLibraryMixin on _StudioCore {
     );
   }
 
+  Map<String, List<Map<String, dynamic>>> _localScopeDocuments() {
+    final config = _config;
+    return {
+      'preferences': [
+        {
+          'docKey': 'main',
+          'payload': {
+            'themeMode': themeModePreferenceStorage(config.themeMode),
+            'defaultModel': config.defaultModel.id,
+            'defaultSteps': config.defaultSteps,
+            'defaultScale': config.defaultScale,
+          },
+        },
+      ],
+      'usage_ledger': [
+        {'docKey': 'ledger', 'payload': _usageLedger.syncDocument()},
+      ],
+    };
+  }
+
+  Future<PromptLibraryMergePreview> previewPromptLibraryMerge([
+    PromptLibrarySyncConfig? overrideConfig,
+  ]) {
+    return _promptLibrarySyncService.previewMerge(
+      overrideConfig ?? promptLibrarySyncConfig,
+      localDocuments: _localScopeDocuments(),
+    );
+  }
+
   /// 执行词库云同步 (支持双向增量合并 / 强制上传覆盖 / 强制拉取覆盖)
   Future<PromptLibrarySyncResult> syncPromptLibrary({
     PromptLibrarySyncMode mode = PromptLibrarySyncMode.merge,
     PromptLibrarySyncConfig? overrideConfig,
+    Map<String, String> conflictChoices = const {},
+    Map<String, String> scopeChoices = const {},
   }) async {
     final targetConfig = overrideConfig ?? promptLibrarySyncConfig;
     _isSyncingPromptLibrary = true;
@@ -300,6 +331,7 @@ mixin _StudioLibraryMixin on _StudioCore {
     try {
       final result = await _promptLibrarySyncService.sync(
         targetConfig,
+        conflictChoices: conflictChoices,
         mode: mode,
         onStatus: (stage) {
           if (_disposed) return;
@@ -307,6 +339,65 @@ mixin _StudioLibraryMixin on _StudioCore {
           promptLibraryNotifier.value++;
         },
       );
+      if (scopeChoices.isNotEmpty) {
+        final localDocs = _localScopeDocuments();
+        final remoteScopes = scopeChoices.entries
+            .where((entry) => entry.value == 'remote')
+            .map((entry) => entry.key)
+            .toList(growable: false);
+        for (final entry in scopeChoices.entries) {
+          if (entry.value != 'local') continue;
+          final docs = localDocs[entry.key];
+          if (docs != null) {
+            await _promptLibrarySyncService.pushDocuments(
+              targetConfig,
+              documents: {entry.key: docs},
+            );
+          }
+        }
+        if (remoteScopes.isNotEmpty) {
+          final pulled = await _promptLibrarySyncService.pullDocuments(
+            targetConfig,
+            scopes: remoteScopes,
+          );
+          for (final scope in remoteScopes) {
+            final docs = pulled[scope];
+            if (docs == null || docs.isEmpty) continue;
+            final payload = docs.first['payload'];
+            if (payload is! Map<String, dynamic>) continue;
+            if (scope == 'preferences') {
+              var next = _config;
+              if (payload['themeMode'] is String) {
+                next = next.copyWith(
+                  themeMode: parseThemeModePreference(
+                    payload['themeMode'] as String,
+                  ),
+                );
+              }
+              if (payload['defaultModel'] is String) {
+                next = next.copyWith(
+                  defaultModel: NaiModel.fromId(
+                    payload['defaultModel'] as String,
+                  ),
+                );
+              }
+              if (payload['defaultSteps'] is num) {
+                next = next.copyWith(
+                  defaultSteps: (payload['defaultSteps'] as num).toInt(),
+                );
+              }
+              if (payload['defaultScale'] is num) {
+                next = next.copyWith(
+                  defaultScale: (payload['defaultScale'] as num).toDouble(),
+                );
+              }
+              await updateConfig(next);
+            } else if (scope == 'usage_ledger') {
+              await _usageLedger.importSyncDocument(payload);
+            }
+          }
+        }
+      }
       _lastPromptSyncAt = result.syncedAt;
       _lastPromptSyncResult = result;
       await _reloadPromptLibrary();

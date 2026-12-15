@@ -5107,4 +5107,22 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get settingsGroupSystem => '系统';
+
+  @override
+  String get settingsSectionEmbedding => 'Embedding 语义搜索';
+
+  @override
+  String get settingsEmbeddingEndpointTitle => 'Embedding 地址';
+
+  @override
+  String get settingsEmbeddingModelTitle => 'Embedding 模型';
+
+  @override
+  String get settingsEmbeddingApiKeyTitle => 'Embedding API Key';
+
+  @override
+  String get librarySyncPreviewButton => '预览差异';
+
+  @override
+  String get librarySyncPreviewTitle => '同步差异预览';
 }

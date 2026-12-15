@@ -1,7 +1,14 @@
 import 'dart:collection';
+import 'dart:convert';
+import 'dart:io';
 import 'dart:isolate';
+
+import 'embedding_client.dart';
 import 'dart:math' as math;
 import 'dart:typed_data';
+
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 
 class VectorSearchHit<T> {
   const VectorSearchHit(this.item, this.score);
@@ -18,8 +25,111 @@ class LocalVectorSearch {
   static final LocalVectorSearch instance = LocalVectorSearch._();
 
   static const int dimensions = 512;
+  EmbeddingClient? _remote;
+  String _remoteModel = '';
+  bool remoteOnly = false;
+  final LinkedHashMap<String, Float32List> _remoteVectors =
+      LinkedHashMap<String, Float32List>();
   final LinkedHashMap<String, Float32List> _vectors =
       LinkedHashMap<String, Float32List>();
+
+  void configureEmbedding(EmbeddingClient? client, {String mode = 'auto'}) {
+    remoteOnly = mode == 'remote';
+    final next = client != null && client.isConfigured ? client : null;
+    final nextModel = next?.model ?? '';
+    if (nextModel != _remoteModel) {
+      // 不同模型维度/语义空间不通用，切换时必须清空旧缓存。
+      _remoteVectors.clear();
+    }
+    _remote = next;
+    _remoteModel = nextModel;
+  }
+
+  Future<File> _cacheFile() async {
+    final root = await getApplicationSupportDirectory();
+    return File(p.join(root.path, 'embedding_vector_cache.json'));
+  }
+
+  Future<void> loadRemoteCache() async {
+    if (_remote == null || _remoteModel.isEmpty) return;
+    try {
+      final file = await _cacheFile();
+      if (!await file.exists()) return;
+      final data = jsonDecode(await file.readAsString());
+      if (data is! Map || data['model'] != _remoteModel) return;
+      final vectors = data['vectors'];
+      if (vectors is! Map) return;
+      for (final entry in vectors.entries) {
+        if (entry.value is! List) continue;
+        final values = (entry.value as List).whereType<num>().toList();
+        if (values.length != dimensions) continue;
+        _remoteVectors[entry.key.toString()] = Float32List.fromList(
+          values.map((e) => e.toDouble()).toList(),
+        );
+      }
+      while (_remoteVectors.length > 1500) {
+        _remoteVectors.remove(_remoteVectors.keys.first);
+      }
+    } on Object {
+      // 缓存损坏或平台不支持时按需重建。
+    }
+  }
+
+  Future<void> saveRemoteCache() async {
+    if (_remote == null || _remoteModel.isEmpty) return;
+    try {
+      final file = await _cacheFile();
+      await file.writeAsString(
+        jsonEncode({
+          'model': _remoteModel,
+          'vectors': {
+            for (final entry in _remoteVectors.entries)
+              entry.key: entry.value.toList(growable: false),
+          },
+        }),
+        flush: true,
+      );
+    } on Object {
+      // best-effort
+    }
+  }
+
+  bool get hasRemoteEmbedding => _remote != null;
+
+  /// 使用真实 Embedding 计算文档/查询分数；失败返回 null，由调用方保留本地哈希结果。
+  Future<Map<String, double>?> remoteScores(
+    String query,
+    Map<String, String> texts,
+  ) async {
+    final client = _remote;
+    if (client == null || texts.isEmpty) return null;
+    try {
+      final q = (await client.embed([query])).first;
+      final missing = <String, String>{};
+      for (final entry in texts.entries) {
+        if (!_remoteVectors.containsKey(entry.value)) {
+          missing[entry.key] = entry.value;
+        }
+      }
+      if (missing.isNotEmpty) {
+        final values = missing.values.toList(growable: false);
+        final vectors = await client.embed(values);
+        for (var i = 0; i < values.length; i++) {
+          _remoteVectors[values[i]] = vectors[i];
+        }
+        while (_remoteVectors.length > 1500) {
+          _remoteVectors.remove(_remoteVectors.keys.first);
+        }
+        await saveRemoteCache();
+      }
+      return {
+        for (final entry in texts.entries)
+          entry.key: cosine(q, _remoteVectors[entry.value]!),
+      };
+    } on Object {
+      return null;
+    }
+  }
 
   Float32List embed(String text) {
     final cached = _vectors.remove(text);

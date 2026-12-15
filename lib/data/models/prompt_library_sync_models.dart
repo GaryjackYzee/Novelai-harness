@@ -46,6 +46,12 @@ class PromptLibrarySyncConfig {
         (base.scheme != 'http' && base.scheme != 'https')) {
       return null;
     }
+    if (base.scheme == 'http') {
+      final host = base.host.toLowerCase();
+      final isLoopback =
+          host == 'localhost' || host == '127.0.0.1' || host == '::1';
+      if (!isLoopback) return null;
+    }
 
     final baseSegments = base.pathSegments.where((s) => s.isNotEmpty).toList();
     final relSegments = path

@@ -78,6 +78,17 @@ class GeneralSettingsDraft {
       promptSyncNamespaceController = TextEditingController(
         text: config.promptSyncNamespace,
       ),
+      embeddingEndpointController = TextEditingController(
+        text: config.embeddingEndpoint,
+      ),
+      embeddingModelController = TextEditingController(
+        text: config.embeddingModel,
+      ),
+      embeddingApiKeyController = TextEditingController(
+        text: config.embeddingApiKey,
+      ),
+      embeddingEnabled = config.embeddingEnabled,
+      embeddingMode = config.embeddingMode,
       opusFreeMode = config.opusFreeMode,
       themeMode = config.themeMode,
       accentMode = config.accentMode,
@@ -149,6 +160,11 @@ class GeneralSettingsDraft {
   final TextEditingController promptSyncEndpointController;
   final TextEditingController promptSyncTokenController;
   final TextEditingController promptSyncNamespaceController;
+  final TextEditingController embeddingEndpointController;
+  final TextEditingController embeddingModelController;
+  final TextEditingController embeddingApiKeyController;
+  bool embeddingEnabled;
+  String embeddingMode;
   bool comfyUiEnabled;
   int rtxUpscaleScale;
 
@@ -213,6 +229,9 @@ class GeneralSettingsDraft {
     promptSyncEndpointController.dispose();
     promptSyncTokenController.dispose();
     promptSyncNamespaceController.dispose();
+    embeddingEndpointController.dispose();
+    embeddingModelController.dispose();
+    embeddingApiKeyController.dispose();
   }
 }
 
@@ -908,6 +927,60 @@ class _GeneralSettingsTabState extends State<GeneralSettingsTab> {
                         ],
                       )
                     : null,
+              ),
+              const SizedBox(height: 12),
+              AppSectionHeader(title: l10n.settingsSectionEmbedding),
+              AppSettingTile(
+                title: 'Embedding 模式',
+                subtitle: 'local 仅本地 / auto 自动回退 / remote 仅远程',
+                control: AppDropdown<String>.simple(
+                  value: _draft.embeddingMode,
+                  items: const ['local', 'auto', 'remote'],
+                  labelOf: (mode) => mode,
+                  width: 120,
+                  onChanged: (mode) =>
+                      setState(() => _draft.embeddingMode = mode),
+                ),
+              ),
+              AppSettingTile.switchTile(
+                title: '启用远程 Embedding',
+                subtitle: '关闭后仅使用本地哈希向量搜索',
+                value: _draft.embeddingEnabled,
+                onChanged: (value) =>
+                    setState(() => _draft.embeddingEnabled = value),
+              ),
+              AppSettingTile(
+                title: l10n.settingsEmbeddingEndpointTitle,
+                subtitle: 'OpenAI 兼容 /embeddings；留空使用本地哈希向量',
+                control: SizedBox(
+                  width: 260,
+                  height: 36,
+                  child: TextField(
+                    controller: _draft.embeddingEndpointController,
+                    style: const TextStyle(fontSize: 12),
+                    decoration: const InputDecoration(hintText: 'https://api.example.com/v1'),
+                  ),
+                ),
+              ),
+              AppSettingTile(
+                title: l10n.settingsEmbeddingModelTitle,
+                subtitle: '例如 text-embedding-3-small / bge-m3',
+                control: SizedBox(
+                  width: 260,
+                  height: 36,
+                  child: TextField(
+                    controller: _draft.embeddingModelController,
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                ),
+              ),
+              AppSettingTile(
+                title: l10n.settingsEmbeddingApiKeyTitle,
+                control: SettingsKeyField(
+                  controller: _draft.embeddingApiKeyController,
+                  hintText: 'sk-...',
+                  width: 260,
+                ),
               ),
               const SizedBox(height: 12),
               AppSectionHeader(title: l10n.settingsSectionComfy),

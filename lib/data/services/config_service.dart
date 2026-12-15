@@ -269,6 +269,11 @@ class AppConfig {
   final String promptSyncEndpoint;
   final String promptSyncToken;
   final String promptSyncNamespace;
+  final String embeddingEndpoint;
+  final String embeddingModel;
+  final String embeddingApiKey;
+  final bool embeddingEnabled;
+  final String embeddingMode;
 
   // LLM 设置 (多供应商配置)
   final List<LlmProviderConfig> llmProviders;
@@ -416,6 +421,11 @@ class AppConfig {
     this.promptSyncEndpoint = '',
     this.promptSyncToken = '',
     this.promptSyncNamespace = 'default',
+    this.embeddingEndpoint = '',
+    this.embeddingModel = '',
+    this.embeddingApiKey = '',
+    this.embeddingEnabled = true,
+    this.embeddingMode = 'auto',
     this.llmProviders = const [],
     this.activeLlmProviderId = 'deepseek',
     this.imageEditProviderId = '',
@@ -500,6 +510,11 @@ class AppConfig {
     String? promptSyncEndpoint,
     String? promptSyncToken,
     String? promptSyncNamespace,
+    String? embeddingEndpoint,
+    String? embeddingModel,
+    String? embeddingApiKey,
+    bool? embeddingEnabled,
+    String? embeddingMode,
     List<LlmProviderConfig>? llmProviders,
     String? activeLlmProviderId,
     String? imageEditProviderId,
@@ -593,6 +608,11 @@ class AppConfig {
       promptSyncEndpoint: promptSyncEndpoint ?? this.promptSyncEndpoint,
       promptSyncToken: promptSyncToken ?? this.promptSyncToken,
       promptSyncNamespace: promptSyncNamespace ?? this.promptSyncNamespace,
+      embeddingEndpoint: embeddingEndpoint ?? this.embeddingEndpoint,
+      embeddingModel: embeddingModel ?? this.embeddingModel,
+      embeddingApiKey: embeddingApiKey ?? this.embeddingApiKey,
+      embeddingEnabled: embeddingEnabled ?? this.embeddingEnabled,
+      embeddingMode: embeddingMode ?? this.embeddingMode,
       llmProviders: updatedProviders,
       activeLlmProviderId: targetActiveId,
       imageEditProviderId: imageEditProviderId ?? this.imageEditProviderId,
@@ -735,6 +755,11 @@ class ConfigService {
 
   // 词库云同步持久化 Keys
   static const String _keyPromptSyncEndpoint = 'novelai_prompt_sync_endpoint';
+  static const String _keyEmbeddingEndpoint = 'embedding_endpoint';
+  static const String _keyEmbeddingModel = 'embedding_model';
+  static const String _keyEmbeddingApiKey = 'embedding_api_key';
+  static const String _keyEmbeddingEnabled = 'embedding_enabled';
+  static const String _keyEmbeddingMode = 'embedding_mode';
   static const String _keyPromptSyncToken = 'novelai_prompt_sync_token';
   static const String _keyPromptSyncNamespace = 'novelai_prompt_sync_namespace';
 
@@ -823,6 +848,12 @@ class ConfigService {
       'novelai_default_preset_v5_full_migrated';
   static const String _keyCustomSkills = 'agent_custom_skills_json';
   static const String _keyCustomTools = 'agent_custom_tools_json';
+  static String _llmProviderSecretKey(String id) =>
+      'llm_provider_api_key_$id';
+  static String _mcpServerEnvSecretKey(String id) =>
+      'mcp_server_env_$id';
+  static String _mcpServerHeadersSecretKey(String id) =>
+      'mcp_server_headers_$id';
   static const String _keyMcpServers = 'agent_mcp_servers_json';
 
   String _canonicalizeSelectedModelId(
@@ -990,9 +1021,24 @@ class ConfigService {
     if (providersJson != null && providersJson.isNotEmpty) {
       try {
         final decoded = jsonDecode(providersJson) as List<dynamic>;
-        providers = decoded
-            .map((e) => LlmProviderConfig.fromJson(e as Map<String, dynamic>))
-            .toList();
+        final hydrated = <LlmProviderConfig>[];
+        for (final raw in decoded) {
+          final map = Map<String, dynamic>.from(raw as Map);
+          final id = map['id'] as String? ?? '';
+          var key = id.isEmpty
+              ? ''
+              : await _secretStore.read(_llmProviderSecretKey(id)) ?? '';
+          final legacyKey = map['apiKey'] as String? ?? '';
+          if (key.isEmpty && legacyKey.isNotEmpty) {
+            key = legacyKey;
+            if (id.isNotEmpty) {
+              await _secretStore.write(_llmProviderSecretKey(id), key);
+            }
+          }
+          map['apiKey'] = key;
+          hydrated.add(LlmProviderConfig.fromJson(map));
+        }
+        providers = hydrated;
       } catch (error) {
     debugPrint('[ignored] $error');}
     }
@@ -1121,10 +1167,60 @@ class ConfigService {
     if (mcpServersJson != null && mcpServersJson.isNotEmpty) {
       try {
         final decoded = jsonDecode(mcpServersJson) as List<dynamic>;
-        mcpServers = decoded
-            .whereType<Map<String, dynamic>>()
-            .map(McpServerConfig.fromJson)
-            .toList();
+        final hydrated = <McpServerConfig>[];
+        for (final raw in decoded.whereType<Map<String, dynamic>>()) {
+          final map = Map<String, dynamic>.from(raw);
+          final id = map['id'] as String? ?? '';
+          Map<String, String> readMap(Object? rawMap) {
+            if (rawMap is! Map) return <String, String>{};
+            return {
+              for (final entry in rawMap.entries)
+                '${entry.key}': '${entry.value ?? ''}',
+            };
+          }
+
+          if (id.isNotEmpty) {
+            var env = <String, String>{};
+            final envSecret =
+                await _secretStore.read(_mcpServerEnvSecretKey(id));
+            if (envSecret != null && envSecret.isNotEmpty) {
+              try {
+                env = readMap(jsonDecode(envSecret));
+              } catch (_) {}
+            }
+            if (env.isEmpty) {
+              env = readMap(map['env']);
+              if (env.isNotEmpty) {
+                await _secretStore.write(
+                  _mcpServerEnvSecretKey(id),
+                  jsonEncode(env),
+                );
+              }
+            }
+            map['env'] = env;
+
+            var headers = <String, String>{};
+            final headerSecret =
+                await _secretStore.read(_mcpServerHeadersSecretKey(id));
+            if (headerSecret != null && headerSecret.isNotEmpty) {
+              try {
+                headers = readMap(jsonDecode(headerSecret));
+              } catch (_) {}
+            }
+            if (headers.isEmpty) {
+              headers = readMap(map['headers']);
+              if (headers.isNotEmpty) {
+                await _secretStore.write(
+                  _mcpServerHeadersSecretKey(id),
+                  jsonEncode(headers),
+                );
+              }
+            }
+            map['headers'] = headers;
+          }
+          hydrated.add(McpServerConfig.fromJson(map));
+        }
+        mcpServers = hydrated;
       } catch (_) {}
     }
 
@@ -1146,6 +1242,14 @@ class ConfigService {
         await _secretStore.read(_keyPromptSyncToken) ?? '';
     final String promptSyncNamespace =
         prefs.getString(_keyPromptSyncNamespace) ?? 'default';
+    final String embeddingEndpoint =
+        prefs.getString(_keyEmbeddingEndpoint) ?? '';
+    final String embeddingModel = prefs.getString(_keyEmbeddingModel) ?? '';
+    final String embeddingApiKey =
+        await _secretStore.read(_keyEmbeddingApiKey) ?? '';
+    final bool embeddingEnabled =
+        prefs.getBool(_keyEmbeddingEnabled) ?? true;
+    final String embeddingMode = prefs.getString(_keyEmbeddingMode) ?? 'auto';
 
     return AppConfig(
       novelAiKey: naiKey,
@@ -1217,6 +1321,11 @@ class ConfigService {
       promptSyncEndpoint: promptSyncEndpoint,
       promptSyncToken: promptSyncToken,
       promptSyncNamespace: promptSyncNamespace,
+      embeddingEndpoint: embeddingEndpoint,
+      embeddingModel: embeddingModel,
+      embeddingApiKey: embeddingApiKey,
+      embeddingEnabled: embeddingEnabled,
+      embeddingMode: embeddingMode,
       llmProviders: providers,
       activeLlmProviderId: activeProviderId,
       imageEditProviderId: imageEditProviderId,
@@ -1265,7 +1374,12 @@ class ConfigService {
     final prefs = await SharedPreferences.getInstance();
     final active = config.activeLlmProvider;
     final providersJson = jsonEncode(
-      config.llmProviders.map((p) => p.toJson()).toList(),
+      config.llmProviders.map((p) {
+        final json = p.toJson();
+        // API Key 独立进入 SecretStore，普通 providers JSON 不再落明文。
+        json.remove('apiKey');
+        return json;
+      }).toList(),
     );
     final presetsJson = jsonEncode(
       config.presets.map((p) => p.toJson()).toList(),
@@ -1277,12 +1391,27 @@ class ConfigService {
       config.customTools.map((t) => t.toJson()).toList(),
     );
     final mcpServersJson = jsonEncode(
-      config.mcpServers.map((s) => s.toJson()).toList(),
+      config.mcpServers.map((s) {
+        final json = s.toJson();
+        // env / headers 可能含 Token，转存 SecretStore。
+        json.remove('env');
+        json.remove('headers');
+        return json;
+      }).toList(),
     );
     final secrets = <String, String>{
       _keyNovelAiKey: config.novelAiKey,
       _keyAnySearchApiKey: config.anySearchApiKey,
       _keyPromptSyncToken: config.promptSyncToken,
+      _keyEmbeddingApiKey: config.embeddingApiKey,
+      for (final provider in config.llmProviders)
+        _llmProviderSecretKey(provider.id): provider.apiKey,
+      for (final server in config.mcpServers) ...{
+        if (server.env.isNotEmpty)
+          _mcpServerEnvSecretKey(server.id): jsonEncode(server.env),
+        if (server.headers.isNotEmpty)
+          _mcpServerHeadersSecretKey(server.id): jsonEncode(server.headers),
+      },
     };
     for (final entry in secrets.entries) {
       await _saveChangedSecret(entry.key, entry.value);
@@ -1343,6 +1472,10 @@ class ConfigService {
       _keyComfyUiSampler: config.comfyUiSampler,
       _keyComfyUiScheduler: config.comfyUiScheduler,
       _keyPromptSyncEndpoint: config.promptSyncEndpoint,
+      _keyEmbeddingEndpoint: config.embeddingEndpoint,
+      _keyEmbeddingModel: config.embeddingModel,
+      _keyEmbeddingEnabled: config.embeddingEnabled,
+      _keyEmbeddingMode: config.embeddingMode,
       _keyPromptSyncNamespace: config.promptSyncNamespace,
       _keyLlmProviders: providersJson,
       _keyActiveLlmProviderId: config.activeLlmProviderId,
@@ -1366,7 +1499,6 @@ class ConfigService {
       _keyCustomTools: customToolsJson,
       _keyMcpServers: mcpServersJson,
       _keyLlmBaseUrl: active.baseUrl,
-      _keyLlmApiKey: active.apiKey,
       _keyLlmModel: active.activeModel.id,
       _keyLlmTemperature: active.activeModel.temperature,
     };

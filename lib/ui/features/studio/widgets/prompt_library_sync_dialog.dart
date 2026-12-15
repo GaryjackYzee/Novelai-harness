@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../../../../data/models/prompt_library_sync_models.dart';
+import '../../../../data/services/prompt_library_sync_service.dart';
 import '../../../../l10n/app_localizations.dart';
 import '../../../core/context_l10n.dart';
 import '../../../core/theme/app_tokens.dart';
@@ -107,6 +108,10 @@ class _PromptLibrarySyncDialogState extends State<PromptLibrarySyncDialog> {
   bool _testing = false;
   _SyncHealthTone _healthTone = _SyncHealthTone.idle;
   String? _statusMessage;
+  bool _previewing = false;
+  PromptLibraryMergePreview? _preview;
+  final Map<String, String> _conflictChoices = {};
+  final Map<String, String> _scopeChoices = {};
 
   @override
   void initState() {
@@ -205,6 +210,139 @@ class _PromptLibrarySyncDialogState extends State<PromptLibrarySyncDialog> {
     }
   }
 
+  Future<void> _previewDiff() async {
+    if (_previewing || widget.viewModel.isSyncingPromptLibrary) return;
+    final cfg = _draftConfig();
+    setState(() {
+      _previewing = true;
+      _preview = null;
+    });
+    try {
+      final preview = await widget.viewModel.previewPromptLibraryMerge(cfg);
+      if (!mounted) return;
+      setState(() {
+        _preview = preview;
+        _conflictChoices.clear();
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _healthTone = _SyncHealthTone.error;
+        _statusMessage = context.l10n.librarySyncFailed(e.toString());
+      });
+    } finally {
+      if (mounted) setState(() => _previewing = false);
+    }
+  }
+
+  Widget _buildPreview(BuildContext context) {
+    final preview = _preview;
+    if (preview == null) return const SizedBox.shrink();
+    final colors = context.colors;
+    return Container(
+      margin: const EdgeInsets.only(top: 10),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: colors.elevatedBackground,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: colors.borderDefault),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(context.l10n.librarySyncPreviewTitle,
+              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: colors.textPrimary)),
+          const SizedBox(height: 6),
+          Text('本地 ${preview.localCount} 条 / 远端 ${preview.remoteCount} 条',
+              style: TextStyle(fontSize: 12, color: colors.textPrimary)),
+          Text('待上传 ${preview.toPush.length} 条 / 待拉取 ${preview.pulledActive.length} 条',
+              style: TextStyle(fontSize: 12, color: colors.textMuted)),
+          Text('待删除本地 ${preview.deletedLocalIds.length} 条 / 待删除远端 ${preview.deletedRemoteCount} 条',
+              style: TextStyle(fontSize: 12, color: colors.textMuted)),
+          if (preview.localScopes.isNotEmpty)
+            Text(
+              '本地 scope: ${preview.localScopes.entries.map((e) => '${e.key}=${e.value}').join(' / ')}',
+              style: TextStyle(fontSize: 11, color: colors.textMuted),
+            ),
+          for (final entry in preview.scopeDiffSummary.entries)
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    '${entry.key}: ${entry.value}',
+                    style: TextStyle(fontSize: 11, color: colors.textSecondary),
+                  ),
+                ),
+                ChoiceChip(
+                  label: const Text('本地', style: TextStyle(fontSize: 10)),
+                  selected: _scopeChoices[entry.key] == 'local',
+                  onSelected: (_) => setState(
+                    () => _scopeChoices[entry.key] = 'local',
+                  ),
+                ),
+                const SizedBox(width: 4),
+                ChoiceChip(
+                  label: const Text('远端', style: TextStyle(fontSize: 10)),
+                  selected: _scopeChoices[entry.key] == 'remote',
+                  onSelected: (_) => setState(
+                    () => _scopeChoices[entry.key] = 'remote',
+                  ),
+                ),
+              ],
+            ),
+          if (preview.remoteScopes.isNotEmpty)
+            Text(
+              '远端 scope: ${preview.remoteScopes.entries.map((e) => '${e.key}=${e.value}').join(' / ')}',
+              style: TextStyle(fontSize: 11, color: colors.textMuted),
+            ),
+          Text('时间冲突 ${preview.conflictTitles.length} 条',
+              style: TextStyle(fontSize: 12, color: preview.conflictTitles.isEmpty ? colors.textMuted : colors.warning)),
+          if (preview.conflicts.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            for (final conflict in preview.conflicts)
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      conflict.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 11, color: colors.textSecondary),
+                    ),
+                  ),
+                  ChoiceChip(
+                    label: const Text('本地', style: TextStyle(fontSize: 10)),
+                    selected: _conflictChoices[conflict.id] == 'local',
+                    onSelected: (_) => setState(
+                      () => _conflictChoices[conflict.id] = 'local',
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  ChoiceChip(
+                    label: const Text('远端', style: TextStyle(fontSize: 10)),
+                    selected: _conflictChoices[conflict.id] == 'remote',
+                    onSelected: (_) => setState(
+                      () => _conflictChoices[conflict.id] = 'remote',
+                    ),
+                  ),
+                ],
+              ),
+          ],
+          if (preview.toPush.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text('上传: ${preview.toPush.take(8).map((e) => e.title).join('、')}',
+                style: TextStyle(fontSize: 11, color: colors.textSecondary)),
+          ],
+          if (preview.pulledActive.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text('拉取: ${preview.pulledActive.take(8).map((e) => e.title).join('、')}',
+                style: TextStyle(fontSize: 11, color: colors.textSecondary)),
+          ],
+        ],
+      ),
+    );
+  }
+
   Future<void> _runSync(PromptLibrarySyncMode mode) async {
     if (_testing || widget.viewModel.isSyncingPromptLibrary) return;
     final l10n = context.l10n;
@@ -222,6 +360,8 @@ class _PromptLibrarySyncDialogState extends State<PromptLibrarySyncDialog> {
       final result = await widget.viewModel.syncPromptLibrary(
         mode: mode,
         overrideConfig: cfg,
+        conflictChoices: _conflictChoices,
+        scopeChoices: _scopeChoices,
       );
       if (!mounted) return;
       final summary = formatPromptLibrarySyncSummary(l10n, result);
@@ -292,6 +432,16 @@ class _PromptLibrarySyncDialogState extends State<PromptLibrarySyncDialog> {
                   stage: stage,
                   lastSyncText: lastSyncText,
                 ),
+                const SizedBox(height: 12),
+                AppActionButton(
+                  icon: Icons.compare_arrows_rounded,
+                  label: l10n.librarySyncPreviewButton,
+                  isLoading: _previewing,
+                  onPressed: isReady && !syncing && !_testing && !_previewing
+                      ? _previewDiff
+                      : null,
+                ),
+                _buildPreview(context),
                 const SizedBox(height: 12),
 
                 // 连接配置折叠区：未配置时默认展开，已配置好后默认收起

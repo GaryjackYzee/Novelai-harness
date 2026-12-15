@@ -342,7 +342,7 @@ mixin _StudioHarnessMixin on _StudioCore {
     _toolRegistry.register(
       ViewCanvasImageTool(
         getHistory: () => _repository.history,
-        loadImageBytes: _repository.loadHistoryImageBytes,
+        loadImageBytes: _repository.loadHistoryImageForView,
         isModelMultimodal: () =>
             _config.activeLlmProvider.activeModel.isMultimodal,
         renderOverlay: renderImageWithCharacterOverlay,
@@ -352,7 +352,7 @@ mixin _StudioHarnessMixin on _StudioCore {
     _toolRegistry.register(
       ImageAnnotationsTool(
         getHistory: () => _repository.history,
-        loadImageBytes: _repository.loadHistoryImageBytes,
+        loadImageBytes: _repository.loadHistoryImageForView,
         isModelMultimodal: () =>
             _config.activeLlmProvider.activeModel.isMultimodal,
         renderOverlay: renderImageWithAnnotationOverlay,

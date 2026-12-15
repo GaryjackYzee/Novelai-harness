@@ -2843,5 +2843,11 @@
   "settingsGroupBasic": "Basics",
   "settingsGroupCreation": "Model & Creation",
   "settingsGroupExtensions": "Extensions",
-  "settingsGroupSystem": "System"
+  "settingsGroupSystem": "System",
+  "settingsSectionEmbedding": "Embedding Semantic Search",
+  "settingsEmbeddingEndpointTitle": "Embedding Endpoint",
+  "settingsEmbeddingModelTitle": "Embedding Model",
+  "settingsEmbeddingApiKeyTitle": "Embedding API Key",
+  "librarySyncPreviewButton": "Preview diff",
+  "librarySyncPreviewTitle": "Sync diff preview"
 }

@@ -187,7 +187,6 @@ mixin _StudioCore on ChangeNotifier {
   late final ChatSessionController _chatSession;
 
   /// 当前正在进行的对话流订阅 (支持 ESC 强行终止)
-  StreamSubscription<HarnessEvent>? _chatSubscription;
 
   AppConfig _config = const AppConfig();
   AppConfig? _initialConfig;
@@ -231,7 +230,6 @@ mixin _StudioCore on ChangeNotifier {
   bool _disposed = false;
 
   /// 流式对话瞬态文本控制器：思考链/正文/重试提示增量只驱动对话气泡局部刷新
-  final StreamingTextController _streamingText = StreamingTextController();
 
   /// 生图/修复实时进度控制器：去噪预览帧与步数只驱动占位卡/缩略图/按钮局部刷新
   final LiveProgressController _liveProgressController =
@@ -254,9 +252,6 @@ mixin _StudioCore on ChangeNotifier {
   String _wd14Token = '';
   double _wd14Threshold = 0.35;
   List<Wd14Tag> _lastWd14Tags = const <Wd14Tag>[];
-  final List<QueuedChatMessage> _chatQueue = <QueuedChatMessage>[];
-  bool _chatQueuePaused = false;
-  bool _suppressQueueDrain = false;
   final List<StylePreset> _stylePresets = <StylePreset>[];
   String _activeStylePresetId = '';
   List<NaiAccount> _accounts = const <NaiAccount>[];
@@ -318,14 +313,10 @@ mixin _StudioCore on ChangeNotifier {
   /// Agent 对话草稿输入防抖保存计时器
 
   /// 回溯后待放回输入框的草稿。输入栏消费后清空，避免会话切换后重复套用。
-  ComposerRestore? _composerRestore;
 
-  int _composerRestoreEpoch = 0;
 
   /// 词库角色快捷插入到输入框的一次文本插入事件。
-  ComposerInsertion? _composerInsertion;
 
-  int _composerInsertionEpoch = 0;
   Future<void> _lastReferenceSave = Future.value();
 
   /// 分割线宽度防抖落盘计时器 (拖动过程每帧回调，写盘必须节流)
@@ -453,16 +444,16 @@ mixin _StudioCore on ChangeNotifier {
   bool get isChatStreaming => _isChatStreaming;
 
   /// 流式对话瞬态文本控制器 (视图局部监听用)
-  StreamingTextController get streamingText => _streamingText;
+  StreamingTextController get streamingText => _chatSession.streamingText;
 
   /// 生图/修复实时进度控制器 (视图局部监听用)
   LiveProgressController get liveProgressController => _liveProgressController;
 
-  String get currentStreamingThoughts => _streamingText.thoughts;
-  String get currentStreamingContent => _streamingText.content;
+  String get currentStreamingThoughts => _chatSession.streamingText.thoughts;
+  String get currentStreamingContent => _chatSession.streamingText.content;
 
   /// 流式请求重试提示 (流式气泡顶部展示)
-  String? get streamingRetryNotice => _streamingText.notice;
+  String? get streamingRetryNotice => _chatSession.streamingText.notice;
 
   /// 对话卡思考块全局展开开关 (Ctrl+O 切换)
   bool get isThinkingExpanded => _isThinkingExpanded;
@@ -1011,27 +1002,14 @@ mixin _StudioCore on ChangeNotifier {
 
 
   List<QueuedChatMessage> get queuedChatMessages =>
-      List<QueuedChatMessage>.unmodifiable(_chatQueue);
-  bool get chatQueuePaused => _chatQueuePaused;
+      List<QueuedChatMessage>.unmodifiable(_chatSession.queue);
+  bool get chatQueuePaused => _chatSession.paused;
 
   /// 流式期间把消息加入持久化队列，本轮结束后自动发送。
   Future<void> queueChatMessage(
     String text, {
     List<AgentMessageImage>? images,
-  }) async {
-    final trimmed = text.trim();
-    final attachments = images ?? const <AgentMessageImage>[];
-    if (trimmed.isEmpty && attachments.isEmpty) return;
-    final message = QueuedChatMessage(content: trimmed, images: attachments);
-    _chatQueue.add(message);
-    try {
-      await ChatQueueStore.instance.add(message);
-    } on Object {
-      // 存储失败仍保留内存队列
-    }
-    _harness.addInfoMessage('已加入队列（${_chatQueue.length} 条），本轮结束后自动发送');
-    notifyListeners();
-  }
+  }) => _chatSession.queueChatMessage(text, images: images);
 
   Future<void> setBatchCount(int value) async {
     _batchCount = value.clamp(1, 20);
@@ -1039,73 +1017,18 @@ mixin _StudioCore on ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> toggleChatQueuePaused() async {
-    _chatQueuePaused = !_chatQueuePaused;
-    await _configService.saveChatQueuePaused(_chatQueuePaused);
-    _harness.addInfoMessage(_chatQueuePaused ? '已暂停发送队列' : '已恢复发送队列');
-    notifyListeners();
-  }
+  Future<void> toggleChatQueuePaused() => _chatSession.togglePaused();
 
-  Future<void> moveQueuedMessage(int from, int to) async {
-    if (from < 0 || from >= _chatQueue.length) return;
-    var target = to;
-    if (target < 0) target = 0;
-    if (target >= _chatQueue.length) target = _chatQueue.length - 1;
-    if (from == target) return;
-    final message = _chatQueue.removeAt(from);
-    _chatQueue.insert(target, message);
-    await _persistChatQueue();
-  }
+  Future<void> moveQueuedMessage(int from, int to) =>
+      _chatSession.move(from, to);
 
-  Future<void> _persistChatQueue() async {
-    try {
-      await ChatQueueStore.instance.replaceAll(_chatQueue);
-    } on Object {
-      // 忽略存储失败
-    }
-    notifyListeners();
-  }
+  Future<void> editQueuedMessage(int index, String text) =>
+      _chatSession.edit(index, text);
 
-  /// 编辑队列中的一条消息。
-  Future<void> editQueuedMessage(int index, String text) async {
-    if (index < 0 || index >= _chatQueue.length) return;
-    final trimmed = text.trim();
-    if (trimmed.isEmpty) return;
-    _chatQueue[index] = QueuedChatMessage(
-      content: trimmed,
-      images: _chatQueue[index].images,
-    );
-    await _persistChatQueue();
-  }
+  Future<void> removeQueuedMessage(int index) => _chatSession.remove(index);
 
-  /// 删除队列中的一条消息。
-  Future<void> removeQueuedMessage(int index) async {
-    if (index < 0 || index >= _chatQueue.length) return;
-    _chatQueue.removeAt(index);
-    await _persistChatQueue();
-  }
-
-  /// 立即发送队列中的一条消息。
-  Future<void> sendQueuedMessageNow(int index) async {
-    if (index < 0 || index >= _chatQueue.length) return;
-    final message = _chatQueue.removeAt(index);
-    await _persistChatQueue();
-    if (_isChatStreaming) {
-      // 立即发送 = 中断当前输出并马上发这条，而不是等本轮结束。
-      _suppressQueueDrain = true;
-      try {
-        await abortChat();
-        // abortChat 只保证完成信号，等 finally 真正把流式状态复位。
-        for (var attempt = 0; attempt < 100; attempt += 1) {
-          if (!_isChatStreaming) break;
-          await Future<void>.delayed(const Duration(milliseconds: 20));
-        }
-      } finally {
-        _suppressQueueDrain = false;
-      }
-    }
-    await sendChatMessage(message.content, images: message.images);
-  }
+  Future<void> sendQueuedMessageNow(int index) =>
+      _chatSession.sendNow(index);
 
   String get wd14Endpoint => _wd14Endpoint;
   String get wd14Token => _wd14Token;
@@ -1779,6 +1702,7 @@ mixin _StudioCore on ChangeNotifier {
   void clearReferenceImages();
 
   /// 装配 Harness、注册全部工具并配置 LLM Provider
+  // ignore: unused_element
   void _setupHarnessAndTools();
 
   /// 切换 Agent 当前预设
@@ -1871,9 +1795,11 @@ mixin _StudioCore on ChangeNotifier {
   Future<void> rewindToMessage(String messageId);
 
   /// 从剩余消息中重新聚合本会话各模型用量
+  // ignore: unused_element
   void _recomputeSessionUsage();
 
   /// 分发斜杠指令
+  // ignore: unused_element
   Future<void> _handleSlashCommand(String command);
 
   /// 呈现 AI 提问卡片 (ask_user / 付费确认共用)
@@ -2068,8 +1994,8 @@ class StudioViewModel extends ChangeNotifier
     _configService = configService ?? ConfigService.shared;
     _chatComposer = ChatComposerController(
       saveDraft: _configService.saveChatDraft,
-    );
-    _chatSession = ChatSessionController();
+    )..host = this;
+    _chatSession = ChatSessionController(this);
     _initialConfig = initialConfig;
     if (initialConfig != null) _config = initialConfig;
     _ownsRepository = repository == null;
@@ -2219,7 +2145,7 @@ class StudioViewModel extends ChangeNotifier
     if (savedWd14Endpoint.trim().isNotEmpty) _wd14Endpoint = savedWd14Endpoint;
     _wd14Token = await _configService.loadWd14Token();
     _wd14Threshold = await _configService.loadWd14Threshold();
-    _chatQueuePaused = await _configService.loadChatQueuePaused();
+    _chatSession.paused = await _configService.loadChatQueuePaused();
     _batchCount = await _configService.loadBatchCount();
     _activeStylePresetId = await _configService.loadStylePresetId();
     _stylePresets
@@ -2239,7 +2165,7 @@ class StudioViewModel extends ChangeNotifier
       );
     }
     try {
-      _chatQueue
+      _chatSession.queue
         ..clear()
         ..addAll(await ChatQueueStore.instance.load());
     } on Object {
@@ -3186,9 +3112,9 @@ class StudioViewModel extends ChangeNotifier
     _uiZoomSaveTimer?.cancel();
     _promptHeightsSaveTimer?.cancel();
     _chatComposer.dispose();
-    _chatSubscription?.cancel();
+    _chatSession.chatSubscription?.cancel();
     // 瞬态控制器随宿主一起释放
-    _streamingText.dispose();
+    _chatSession.streamingText.dispose();
     _liveProgressController.dispose();
     bannerController.dispose();
     promptLibraryNotifier.dispose();

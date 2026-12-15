@@ -332,6 +332,12 @@ class StdioMcpClient implements McpClient {
     if (command.isEmpty) {
       throw const FormatException('Stdio MCP 缺少可执行命令 (command)。');
     }
+    if (Platform.isWindows &&
+        RegExp(r'[&|<>^%!]').hasMatch([command, ...config.args].join(' '))) {
+      throw const FormatException(
+        'Windows MCP 命令不能包含 shell 元字符（& | < > ^ % !）。',
+      );
+    }
     await close();
 
     final process = await Process.start(

@@ -505,6 +505,8 @@ void main() {
       ),
       isNull,
     );
-    expect(await restarted.loadPersistedHistory(saveDir: dir.path), isEmpty);
+    final history = await restarted.loadPersistedHistory(saveDir: dir.path);
+    expect(history, hasLength(1));
+    expect(history.single.originalMissing, isTrue);
   });
 }

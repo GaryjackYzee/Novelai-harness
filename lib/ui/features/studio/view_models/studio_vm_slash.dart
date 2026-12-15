@@ -6,13 +6,13 @@ mixin _StudioSlashMixin on _StudioCore {
 
   @override
   Future<void> _handleSlashCommand(String command) =>
-      SlashCommandDispatcher.dispatch(command, _StudioSlashHost(this));
+      _chatSession.handleSlashCommand(command);
 }
 
 class _StudioSlashHost implements SlashCommandHost {
   _StudioSlashHost(this._vm);
 
-  final _StudioSlashMixin _vm;
+  final StudioViewModel _vm;
 
   @override
   AppLocalizations get l10n => _vm.vmL10n;

@@ -142,26 +142,61 @@ class NovelAiRepository {
     });
   }
 
+  /// Agent 查看历史图：优先原图，原图缓存已清理时回退到正式保存文件。
+  Future<Uint8List?> loadHistoryImageForView(NaiGeneratedImage image) async {
+    final original = await loadHistoryImageBytes(image);
+    if (original != null && original.isNotEmpty) return original;
+    final bytes = await _readHistoryImageBytes(
+      image,
+      _cacheEpoch,
+      allowExportedFallback: true,
+    );
+    return bytes;
+  }
+
   Future<Uint8List?> _readHistoryImageBytes(
     NaiGeneratedImage image,
-    int epoch,
-  ) async {
+    int epoch, {
+    bool allowExportedFallback = false,
+  }) async {
     // 延后通知，调用者可以在 widget build 中触发懒加载。
     await Future<void>.value();
     try {
-      final path = image.displayFilePath;
-      final bytes = image.bytes.isNotEmpty
-          ? image.bytes
-          : path == null || path.isEmpty
-          ? null
-          : await File(path).readAsBytes();
-      if (bytes != null &&
-          bytes.isNotEmpty &&
+      var bytes = image.bytes;
+      if (bytes.isEmpty) {
+        // 保存后 originalFilePath 可能仍指向已被清理的 cache；
+        // 必须回退到正式保存文件，否则 Agent 历史读图会失败。
+        final candidates = <String>{
+          if (image.originalFilePath != null) image.originalFilePath!,
+          if (image.originalFilePath == null && image.localFilePath != null)
+            image.localFilePath!,
+          if (allowExportedFallback && image.localFilePath != null)
+            image.localFilePath!,
+        };
+        for (final path in candidates) {
+          if (path.isEmpty) continue;
+          final file = File(path);
+          if (!file.existsSync()) continue;
+          try {
+            final read = await file.readAsBytes();
+            if (read.isNotEmpty) {
+              bytes = read;
+              break;
+            }
+          } on FileSystemException {
+            continue;
+          }
+        }
+      }
+      final bytesOk = bytes.isNotEmpty ? bytes : null;
+      // 回退到导出图时不能污染原图 LRU 缓存，否则后续原图读取会误用导出图。
+      if (bytesOk != null &&
+          !allowExportedFallback &&
           epoch == _cacheEpoch &&
           !_disposed) {
-        _cacheImageBytes(image.id, bytes);
+        _cacheImageBytes(image.id, bytesOk);
       }
-      return bytes;
+      return bytesOk;
     } on FileSystemException {
       return null;
     }
@@ -217,9 +252,15 @@ class NovelAiRepository {
           if (validEntries.length >= maxImages) break;
           if (item is Map<String, dynamic>) {
             final filePath = _resolvePersistedOriginalPath(item, saveDir);
-            if (filePath != null && filePath.isNotEmpty) {
-              final imgFile = File(filePath);
-              if (imgFile.existsSync()) {
+            if (filePath != null &&
+                filePath.isNotEmpty &&
+                File(filePath).existsSync()) {
+              validEntries.add(item);
+            } else {
+              final local = item['localFilePath'] as String?;
+              if (local != null && local.isNotEmpty && File(local).existsSync()) {
+                item['originalMissing'] = true;
+                item['originalFilePath'] = null;
                 validEntries.add(item);
               }
             }

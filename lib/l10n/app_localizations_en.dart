@@ -5425,4 +5425,22 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsGroupSystem => 'System';
+
+  @override
+  String get settingsSectionEmbedding => 'Embedding Semantic Search';
+
+  @override
+  String get settingsEmbeddingEndpointTitle => 'Embedding Endpoint';
+
+  @override
+  String get settingsEmbeddingModelTitle => 'Embedding Model';
+
+  @override
+  String get settingsEmbeddingApiKeyTitle => 'Embedding API Key';
+
+  @override
+  String get librarySyncPreviewButton => 'Preview diff';
+
+  @override
+  String get librarySyncPreviewTitle => 'Sync diff preview';
 }

@@ -75,6 +75,31 @@ class UsageLedgerService {
 
   bool get isInitialized => _ledgerFile != null;
 
+  /// 导入同步文档并持久化；结构不合法时保持原账本不变。
+  Future<bool> importSyncDocument(Map<String, dynamic> data) async {
+    if (data['version'] != _version || data['keys'] is! Map) return false;
+    try {
+      final copy = jsonDecode(jsonEncode(data));
+      if (copy is! Map<String, dynamic>) return false;
+      _data = copy;
+      _dirty = true;
+      await _persist();
+      return true;
+    } on Object {
+      return false;
+    }
+  }
+
+  /// 同步用只读快照；调用方自行决定是否上传。
+  Map<String, dynamic> syncDocument() {
+    try {
+      final raw = jsonDecode(jsonEncode(_data));
+      return raw is Map<String, dynamic> ? raw : <String, dynamic>{};
+    } on Object {
+      return <String, dynamic>{};
+    }
+  }
+
   /// 初始化账本文件。[baseDir] 通常与会话日志目录一致。
   Future<void> init({String? baseDir}) async {
     String dirPath;

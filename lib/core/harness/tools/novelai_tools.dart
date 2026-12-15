@@ -378,7 +378,7 @@ class NovelAiUpscaleTool extends AgentTool {
       }
 
       // 懒加载原图后再计费，不能用空缓存或缩略图猜尺寸。
-      final sourceBytes = await _repository.loadHistoryImageBytes(targetImage);
+      final sourceBytes = await _repository.loadHistoryImageForView(targetImage);
       if (sourceBytes == null || sourceBytes.isEmpty) {
         throw StateError('待放大原图缺失或为空');
       }

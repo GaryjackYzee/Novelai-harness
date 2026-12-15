@@ -398,9 +398,28 @@ class LibraryService {
   }
 
   /// 从 docx 的 word/document.xml 里提取纯文本段落。
+  static const int _maxZipBytes = 64 * 1024 * 1024;
+  static const int _maxZipEntryBytes = 32 * 1024 * 1024;
+  static const int _maxZipTotalBytes = 128 * 1024 * 1024;
+
+  Archive? _decodeSafeZip(Uint8List bytes) {
+    if (bytes.length > _maxZipBytes) return null;
+    final archive = ZipDecoder().decodeBytes(bytes);
+    var total = 0;
+    for (final entry in archive.files) {
+      if (!entry.isFile) continue;
+      final size = entry.size;
+      if (size < 0 || size > _maxZipEntryBytes) return null;
+      total += size;
+      if (total > _maxZipTotalBytes) return null;
+    }
+    return archive;
+  }
+
   String _docxText(Uint8List bytes) {
     try {
-      final archive = ZipDecoder().decodeBytes(bytes);
+      final archive = _decodeSafeZip(bytes);
+      if (archive == null) return '';
       final entry = archive.findFile('word/document.xml');
       if (entry == null) return '';
       final xmlText = utf8.decode(
@@ -426,7 +445,8 @@ class LibraryService {
   /// 从 xlsx 的 sharedStrings.xml 与各 worksheet 里提取单元格纯文本。
   String _xlsxText(Uint8List bytes) {
     try {
-      final archive = ZipDecoder().decodeBytes(bytes);
+      final archive = _decodeSafeZip(bytes);
+      if (archive == null) return '';
       final sharedStrings = <String>[];
       final sharedEntry = archive.findFile('xl/sharedStrings.xml');
       if (sharedEntry != null) {
@@ -495,7 +515,8 @@ class LibraryService {
   /// 从 pptx 的各页 slide XML 里按段落提取 `a:t` 文本。
   String _pptxText(Uint8List bytes) {
     try {
-      final archive = ZipDecoder().decodeBytes(bytes);
+      final archive = _decodeSafeZip(bytes);
+      if (archive == null) return '';
       final slides =
           archive.files
               .where(

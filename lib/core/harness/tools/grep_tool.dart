@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:isolate';
 
 import '../../../data/services/library_service.dart';
 import '../types.dart';
@@ -59,14 +60,20 @@ class GrepTool extends AgentTool {
         isError: true,
       );
     }
+    if (pattern.length > 256) {
+      return ToolResult(
+        toolCallId: toolCallId,
+        content: '正则长度不能超过 256 字符。',
+        isError: true,
+      );
+    }
     final ignoreCase = args['ignore_case'] != false;
     final maxResults = ((args['max_results'] as num?)?.toInt() ?? 50)
         .clamp(1, 200)
         .toInt();
     final include = (args['include'] as String? ?? '').trim().toLowerCase();
-    final RegExp regExp;
     try {
-      regExp = RegExp(pattern, caseSensitive: !ignoreCase);
+      RegExp(pattern, caseSensitive: !ignoreCase);
     } on FormatException catch (error) {
       return ToolResult(
         toolCallId: toolCallId,
@@ -89,30 +96,39 @@ class GrepTool extends AgentTool {
       return ToolResult(toolCallId: toolCallId, content: '资料库为空。');
     }
 
-    final hits = <String>[];
+    // 读取文本在宿主 isolate 完成，正则匹配放到独立 isolate，避免灾难性回溯阻塞 UI。
+    final entries = <Map<String, String>>[];
     var scanned = 0;
+    var totalChars = 0;
     for (final file in files) {
-      if (hits.length >= maxResults) break;
+      if (entries.length >= 400) break;
       if (include.isNotEmpty && !_matchesInclude(file.name, include)) {
         continue;
       }
       scanned += 1;
-      String text;
       try {
-        text = await readFile(file);
+        final text = await readFile(file);
+        if (totalChars + text.length > 4 * 1024 * 1024) continue;
+        totalChars += text.length;
+        entries.add({'name': file.name, 'text': text});
       } on Object catch (error) {
-        hits.add('${file.name}: <读取失败：$error>');
-        continue;
-      }
-      final lines = const LineSplitter().convert(text);
-      for (var index = 0; index < lines.length; index += 1) {
-        if (!regExp.hasMatch(lines[index])) continue;
-        final line = lines[index].trim();
-        final clipped = line.length > 300 ? '${line.substring(0, 300)}…' : line;
-        hits.add('${file.name}:${index + 1}: $clipped');
-        if (hits.length >= maxResults) break;
+        entries.add({'name': file.name, 'error': '$error'});
       }
     }
+    final matchResult = await Isolate.run(
+      () => _grepEntries(pattern, ignoreCase, maxResults, entries),
+    ).timeout(
+      const Duration(seconds: 5),
+      onTimeout: () => <String, Object>{'timeout': true, 'hits': <String>[]},
+    );
+    if (matchResult['timeout'] == true) {
+      return ToolResult(
+        toolCallId: toolCallId,
+        content: '正则检索超过 5 秒，已中止。请缩小范围或简化表达式。',
+        isError: true,
+      );
+    }
+    final hits = (matchResult['hits'] as List).cast<String>();
 
     if (hits.isEmpty) {
       return ToolResult(
@@ -135,4 +151,32 @@ class GrepTool extends AgentTool {
     }
     return lower.contains(include);
   }
+}
+
+Map<String, Object> _grepEntries(
+  String pattern,
+  bool ignoreCase,
+  int maxResults,
+  List<Map<String, String>> entries,
+) {
+  final hits = <String>[];
+  final regExp = RegExp(pattern, caseSensitive: !ignoreCase);
+  for (final entry in entries) {
+    if (hits.length >= maxResults) break;
+    final name = entry['name'] ?? '';
+    final error = entry['error'];
+    if (error != null) {
+      hits.add('$name: <读取失败：$error>');
+      continue;
+    }
+    final lines = const LineSplitter().convert(entry['text'] ?? '');
+    for (var index = 0; index < lines.length; index += 1) {
+      if (!regExp.hasMatch(lines[index])) continue;
+      final line = lines[index].trim();
+      final clipped = line.length > 300 ? '${line.substring(0, 300)}…' : line;
+      hits.add('$name:${index + 1}: $clipped');
+      if (hits.length >= maxResults) break;
+    }
+  }
+  return {'hits': hits, 'timeout': false};
 }

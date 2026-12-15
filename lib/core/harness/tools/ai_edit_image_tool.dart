@@ -176,7 +176,7 @@ class AiEditImageTool extends AgentTool {
           : aspectArg;
       final resolution = args['resolution'] as String? ?? '';
 
-      final sourceBytes = await _repository.loadHistoryImageBytes(targetImage);
+      final sourceBytes = await _repository.loadHistoryImageForView(targetImage);
       if (sourceBytes == null || sourceBytes.isEmpty) {
         throw StateError('待编辑原图缺失或为空');
       }

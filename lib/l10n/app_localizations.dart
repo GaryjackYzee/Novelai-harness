@@ -9440,6 +9440,42 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'系统'**
   String get settingsGroupSystem;
+
+  /// No description provided for @settingsSectionEmbedding.
+  ///
+  /// In zh, this message translates to:
+  /// **'Embedding 语义搜索'**
+  String get settingsSectionEmbedding;
+
+  /// No description provided for @settingsEmbeddingEndpointTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'Embedding 地址'**
+  String get settingsEmbeddingEndpointTitle;
+
+  /// No description provided for @settingsEmbeddingModelTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'Embedding 模型'**
+  String get settingsEmbeddingModelTitle;
+
+  /// No description provided for @settingsEmbeddingApiKeyTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'Embedding API Key'**
+  String get settingsEmbeddingApiKeyTitle;
+
+  /// No description provided for @librarySyncPreviewButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'预览差异'**
+  String get librarySyncPreviewButton;
+
+  /// No description provided for @librarySyncPreviewTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'同步差异预览'**
+  String get librarySyncPreviewTitle;
 }
 
 class _AppLocalizationsDelegate

@@ -69,6 +69,9 @@ class NaiGeneratedImage {
   /// 是否为未保存的缓存图片 (自动保存关闭时生图先落缓存目录，手动保存后置 false)
   final bool isUnsaved;
 
+  /// 原图缓存已丢失，但正式保存文件仍存在。
+  final bool originalMissing;
+
   const NaiGeneratedImage({
     required this.id,
     required this.bytes,
@@ -86,6 +89,7 @@ class NaiGeneratedImage {
     this.isInpainted = false,
     this.isAiEdited = false,
     this.isUnsaved = false,
+    this.originalMissing = false,
   });
 
   /// 历史缩略图角标来源：未保存 > 超分图 > 修复图 > AI 编辑图 > 导入图 优先级，普通生成图返回 null。
@@ -119,6 +123,7 @@ class NaiGeneratedImage {
     bool? isInpainted,
     bool? isAiEdited,
     bool? isUnsaved,
+    bool? originalMissing,
   }) {
     return NaiGeneratedImage(
       id: id ?? this.id,
@@ -137,6 +142,7 @@ class NaiGeneratedImage {
       isInpainted: isInpainted ?? this.isInpainted,
       isAiEdited: isAiEdited ?? this.isAiEdited,
       isUnsaved: isUnsaved ?? this.isUnsaved,
+      originalMissing: originalMissing ?? this.originalMissing,
     );
   }
 
@@ -155,6 +161,7 @@ class NaiGeneratedImage {
     if (isInpainted) 'isInpainted': true,
     if (isAiEdited) 'isAiEdited': true,
     if (isUnsaved) 'isUnsaved': true,
+    if (originalMissing) 'originalMissing': true,
   };
 
   factory NaiGeneratedImage.fromJson(
@@ -198,6 +205,7 @@ class NaiGeneratedImage {
       isInpainted: json['isInpainted'] as bool? ?? false,
       isAiEdited: json['isAiEdited'] as bool? ?? false,
       isUnsaved: json['isUnsaved'] as bool? ?? false,
+      originalMissing: json['originalMissing'] as bool? ?? false,
     );
   }
 }

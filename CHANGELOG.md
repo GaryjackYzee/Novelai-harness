@@ -1,5 +1,40 @@
 # 更新说明
 
+## 0.8.7+46
+
+同步 v2、Embedding 语义搜索、控制器拆分与安全加固。
+
+### 新增
+
+- Prompt Library 同步切换 Worker v2，旧 Worker 自动回退 v1
+- 同步差异预览：本地/远端数量、待上传/拉取/删除、时间冲突列表
+- Prompt Library 冲突逐条选择本地/远端，并写回合并计划
+- Preferences / Usage Ledger 差异摘要与 scope 级本地/远端选择
+- 多 scope 远端数量统计与本地 scope 数量统计
+- Embedding OpenAI 兼容客户端
+- AppConfig / 设置页 Embedding 配置与 local / auto / remote 三态
+- Prompt Library 异步远程语义搜索、失败回退、重试提示
+- Embedding 向量缓存持久化、按模型隔离
+- ChatSessionController 迁移会话、队列、斜杠、分支、回溯、发送流、中断、ask_user、Token 统计
+- ChatComposerController 迁移草稿、恢复、插入、附件与 epoch
+
+### 优化
+
+- Windows SecretStore 使用 DPAPI 加密
+- Provider API Key、MCP env/headers 移出普通 JSON
+- 云同步远程地址仅允许 HTTPS（回环地址除外）
+- 文档 ZIP 解压增加大小上限
+- Grep 正则移入 isolate 并加 5 秒超时和长度上限
+- MCP Windows 命令拒绝 shell 元字符
+- 历史图片增加 `originalMissing` 状态，正式保存文件仍可被 Agent 读取
+
+### 修复
+
+- 本地原图缓存清理后 Agent 无法读取保存图片
+- 历史图片缺失原图时历史条目被直接丢弃
+- 词库语义排序权重过低
+- 本地向量缓存模型切换后混用旧向量
+
 ## 0.8.6+45
 
 记忆机制、经验档案、本地向量检索与设置页体验更新。

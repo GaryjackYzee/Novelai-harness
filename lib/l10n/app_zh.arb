@@ -2843,5 +2843,11 @@
   "settingsGroupBasic": "基础",
   "settingsGroupCreation": "模型与创作",
   "settingsGroupExtensions": "扩展",
-  "settingsGroupSystem": "系统"
+  "settingsGroupSystem": "系统",
+  "settingsSectionEmbedding": "Embedding 语义搜索",
+  "settingsEmbeddingEndpointTitle": "Embedding 地址",
+  "settingsEmbeddingModelTitle": "Embedding 模型",
+  "settingsEmbeddingApiKeyTitle": "Embedding API Key",
+  "librarySyncPreviewButton": "预览差异",
+  "librarySyncPreviewTitle": "同步差异预览"
 }

@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../../../data/models/prompt_library_models.dart';
 import '../../../../data/models/prompt_library_sync_models.dart';
 import '../../../../data/services/prompt_image_probe.dart';
+import '../../../../data/services/embedding_client.dart';
 import '../../../../data/services/local_vector_search.dart';
 import '../../../../data/services/prompt_library_service.dart';
 import '../../../core/context_l10n.dart';
@@ -70,6 +71,11 @@ class _PromptLibraryViewState extends State<PromptLibraryView> {
   static const String _categoryPrefsKey = 'novelai_prompt_custom_categories';
   Set<String> _customCategories = {};
   String _searchQuery = '';
+  Timer? _remoteTimer;
+  int _remoteToken = 0;
+  String _remoteQuery = '';
+  Map<String, double> _remoteScores = const {};
+  bool _remoteFailed = false;
 
   // 派生状态缓存：避免每次 build 对全量词库重复统计与过滤
   List<PromptComboEntry>? _cachedSourceEntries;
@@ -86,6 +92,18 @@ class _PromptLibraryViewState extends State<PromptLibraryView> {
     _gridScrollController = SmoothWheelScrollController()
       ..addListener(_onGridScrolled);
     _searchController.addListener(_onSearchControllerChanged);
+    LocalVectorSearch.instance.configureEmbedding(
+      widget.viewModel.config.embeddingEnabled &&
+              widget.viewModel.config.embeddingMode != 'local'
+          ? EmbeddingClient(
+              endpoint: widget.viewModel.config.embeddingEndpoint,
+              apiKey: widget.viewModel.config.embeddingApiKey,
+              model: widget.viewModel.config.embeddingModel,
+            )
+          : null,
+      mode: widget.viewModel.config.embeddingMode,
+    );
+    unawaited(LocalVectorSearch.instance.loadRemoteCache());
     _loadCustomCategories();
   }
 
@@ -152,7 +170,34 @@ class _PromptLibraryViewState extends State<PromptLibraryView> {
     final q = _searchController.text.trim();
     if (q != _searchQuery) {
       setState(() => _searchQuery = q);
+      _scheduleRemoteSearch();
     }
+  }
+
+  void _scheduleRemoteSearch() {
+    _remoteTimer?.cancel();
+    final q = _searchQuery.trim();
+    final token = ++_remoteToken;
+    if (q.length < 2 || !LocalVectorSearch.instance.hasRemoteEmbedding) {
+      if (_remoteQuery.isNotEmpty) {
+        setState(() {
+          _remoteQuery = '';
+          _remoteScores = const {};
+        });
+      }
+      return;
+    }
+    _remoteTimer = Timer(const Duration(milliseconds: 250), () async {
+      final entries = _cachedSourceEntries ?? widget.viewModel.promptLibraryEntries;
+      final texts = {for (final entry in entries) entry.id: _semanticTextOfEntry(entry)};
+      final scores = await LocalVectorSearch.instance.remoteScores(q, texts);
+      if (!mounted || token != _remoteToken) return;
+      setState(() {
+        _remoteFailed = scores == null;
+        _remoteQuery = scores == null ? '' : q;
+        _remoteScores = scores ?? const {};
+      });
+    });
   }
 
   @override
@@ -160,6 +205,8 @@ class _PromptLibraryViewState extends State<PromptLibraryView> {
     _gridScrollController.removeListener(_onGridScrolled);
     _gridScrollController.dispose();
     _scrollBucket.dispose();
+    _remoteTimer?.cancel();
+    _remoteToken++;
     _searchController.removeListener(_onSearchControllerChanged);
     _searchController.dispose();
     super.dispose();
@@ -203,6 +250,9 @@ class _PromptLibraryViewState extends State<PromptLibraryView> {
             entries.map(_semanticTextOfEntry),
           ),
         );
+        if (_searchQuery.length >= 2) {
+          Future<void>.microtask(_scheduleRemoteSearch);
+        }
       }
     }
 
@@ -242,7 +292,9 @@ class _PromptLibraryViewState extends State<PromptLibraryView> {
         final filtered = filterByQuery
             ? candidates.where(lexicalMatch).toList(growable: true)
             : candidates;
-        if (filterByQuery && q.length >= 2) {
+        if (filterByQuery &&
+            q.length >= 2 &&
+            !LocalVectorSearch.instance.remoteOnly) {
           final lexicalIds = filtered.map((entry) => entry.id).toSet();
           final semantic = LocalVectorSearch.instance.rank(
             candidates,
@@ -253,15 +305,24 @@ class _PromptLibraryViewState extends State<PromptLibraryView> {
           );
           final scores = <String, double>{
             for (final hit in semantic) hit.item.id: hit.score,
+            if (_remoteQuery == _searchQuery) ..._remoteScores,
           };
+          final remoteIds = _remoteQuery == _searchQuery
+              ? _remoteScores.keys.toSet()
+              : const <String>{};
           final merged = <PromptComboEntry>[
             ...filtered,
             for (final hit in semantic)
               if (!lexicalIds.contains(hit.item.id)) hit.item,
+            for (final entry in candidates)
+              if (remoteIds.contains(entry.id) &&
+                  !lexicalIds.contains(entry.id) &&
+                  (_remoteScores[entry.id] ?? 0) >= 0.25)
+                entry,
           ];
           merged.sort((a, b) {
-            final aScore = (scores[a.id] ?? 0) + (lexicalIds.contains(a.id) ? 1 : 0);
-            final bScore = (scores[b.id] ?? 0) + (lexicalIds.contains(b.id) ? 1 : 0);
+            final aScore = (scores[a.id] ?? 0) + (lexicalIds.contains(a.id) ? 0.35 : 0);
+            final bScore = (scores[b.id] ?? 0) + (lexicalIds.contains(b.id) ? 0.35 : 0);
             if (aScore != bScore) return bScore.compareTo(aScore);
             return a.title.compareTo(b.title);
           });
@@ -539,6 +600,31 @@ class _PromptLibraryViewState extends State<PromptLibraryView> {
               // 1. 开放式顶栏与内联分类筛选 (同一画布，零分隔线、零套壳)
               _buildHeader(context, allEntries.length),
               _buildCategoryBar(context, categories, counts),
+              if (_remoteFailed)
+                Container(
+                  margin: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                  decoration: BoxDecoration(
+                    color: colors.warning.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(Icons.warning_amber_rounded, size: 15, color: colors.warning),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          '远程 Embedding 失败，已回退本地哈希向量搜索',
+                          style: TextStyle(fontSize: 11.5, color: colors.textPrimary),
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: _scheduleRemoteSearch,
+                        child: const Text('重试', style: TextStyle(fontSize: 11)),
+                      ),
+                    ],
+                  ),
+                ),
 
               // 2. 瀑布流画廊主体
               Expanded(

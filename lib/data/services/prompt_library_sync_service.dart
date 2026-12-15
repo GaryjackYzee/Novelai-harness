@@ -8,6 +8,7 @@ import 'package:path/path.dart' as p;
 import '../models/prompt_library_models.dart';
 import '../models/prompt_library_sync_models.dart';
 import 'prompt_library_service.dart';
+import 'cloud_sync_v2_client.dart';
 
 /// 本地图片哈希信息
 typedef LocalPreviewHashInfo = ({String hash, String ext});
@@ -158,6 +159,48 @@ PromptLibraryMergePlan planPromptLibraryMerge({
   );
 }
 
+class PromptLibraryConflict {
+  const PromptLibraryConflict({
+    required this.id,
+    required this.title,
+    required this.localUpdatedAt,
+    required this.remoteUpdatedAt,
+  });
+
+  final String id;
+  final String title;
+  final DateTime localUpdatedAt;
+  final DateTime remoteUpdatedAt;
+}
+
+class PromptLibraryMergePreview {
+  const PromptLibraryMergePreview({
+    required this.localCount,
+    required this.remoteCount,
+    required this.toPush,
+    required this.pulledActive,
+    required this.deletedLocalIds,
+    required this.deletedRemoteCount,
+    this.conflictTitles = const [],
+    this.remoteScopes = const {},
+    this.conflicts = const [],
+    this.localScopes = const {},
+    this.scopeDiffSummary = const {},
+  });
+
+  final int localCount;
+  final int remoteCount;
+  final List<RemotePromptEntryRecord> toPush;
+  final List<RemotePromptEntryRecord> pulledActive;
+  final Set<String> deletedLocalIds;
+  final int deletedRemoteCount;
+  final List<String> conflictTitles;
+  final Map<String, int> remoteScopes;
+  final List<PromptLibraryConflict> conflicts;
+  final Map<String, int> localScopes;
+  final Map<String, String> scopeDiffSummary;
+}
+
 /// 词库 Cloudflare 云同步服务 (Workers + D1)
 ///
 /// 支持：
@@ -204,11 +247,199 @@ class PromptLibrarySyncService {
     });
   }
 
+  /// 只计算合并差异，不写远端也不下载图片。
+  Future<Map<String, List<Map<String, dynamic>>>> pullDocuments(
+    PromptLibrarySyncConfig config, {
+    required List<String> scopes,
+  }) async {
+    _validateConfig(config);
+    if (scopes.isEmpty) return const {};
+    return _withClient((client) async {
+      final data = await CloudSyncV2Client(
+        httpClient: client,
+      ).pull(config, scopes: scopes, fullScopes: scopes);
+      final rawScopes = data['scopes'];
+      final result = <String, List<Map<String, dynamic>>>{};
+      if (rawScopes is Map) {
+        for (final scope in scopes) {
+          final raw = rawScopes[scope];
+          final docs = raw is Map ? raw['documents'] : null;
+          if (docs is! List) {
+            result[scope] = const [];
+            continue;
+          }
+          result[scope] = [
+            for (final doc in docs)
+              if (doc is Map && doc['docKey'] != null)
+                {
+                  'docKey': '${doc['docKey']}',
+                  'payload': doc['payload'],
+                },
+          ];
+        }
+      }
+      return result;
+    });
+  }
+
+  Future<void> pushDocuments(
+    PromptLibrarySyncConfig config, {
+    required Map<String, List<Map<String, dynamic>>> documents,
+  }) async {
+    _validateConfig(config);
+    if (documents.isEmpty) return;
+    await _withClient((client) async {
+      final now = DateTime.now().toUtc().toIso8601String();
+      final payload = <String, dynamic>{
+        'documents': {
+          for (final entry in documents.entries)
+            entry.key: [
+              for (final doc in entry.value)
+                {
+                  'docKey': doc['docKey'],
+                  'payload': doc['payload'],
+                  'blobHashes': const <String>[],
+                  'updatedAt': now,
+                },
+            ],
+        },
+      };
+      await CloudSyncV2Client(httpClient: client).push(
+        config,
+        payload,
+        mode: 'merge',
+      );
+    });
+  }
+
+  Future<PromptLibraryMergePreview> previewMerge(
+    PromptLibrarySyncConfig config, {
+    Map<String, List<Map<String, dynamic>>> localDocuments = const {},
+  }) async {
+    _validateConfig(config);
+    return _withClient((client) async {
+      final localEntries = await _library.loadEntries();
+      final syncState = await _library.loadSyncState();
+      final hashCache = Map<String, PromptPreviewHashCacheEntry>.from(
+        syncState.previewHashCache,
+      );
+      final localImageHashes = await _collectLocalImageHashes(
+        localEntries,
+        hashCache,
+      );
+      final remoteSnap = await _fetchRemoteSync(client, config);
+      final plan = planPromptLibraryMerge(
+        localEntries: localEntries,
+        localImageHashes: localImageHashes,
+        localTombstones: syncState.tombstones,
+        remoteRecords: remoteSnap.entries,
+      );
+      final remoteActive = {
+        for (final record in remoteSnap.entries)
+          if (!record.isDeleted) record.id: record,
+      };
+      final conflicts = <PromptLibraryConflict>[];
+      for (final local in localEntries) {
+        final remote = remoteActive[local.id];
+        if (remote == null) continue;
+        if (local.updatedAt.toUtc().millisecondsSinceEpoch !=
+            remote.effectiveTimestamp.millisecondsSinceEpoch) {
+          conflicts.add(
+            PromptLibraryConflict(
+              id: local.id,
+              title: local.title.trim().isEmpty ? local.id : local.title,
+              localUpdatedAt: local.updatedAt,
+              remoteUpdatedAt: remote.effectiveTimestamp,
+            ),
+          );
+        }
+      }
+      var remoteScopes = <String, int>{};
+      var remoteScopeDiffSummary = <String, String>{};
+      try {
+        final batch = await CloudSyncV2Client(
+          httpClient: client,
+        ).pull(config);
+        final scopes = batch['scopes'];
+        if (scopes is Map) {
+          for (final entry in scopes.entries) {
+            final scope = entry.value;
+            if (scope is! Map) continue;
+            final list = scope['entries'] ?? scope['documents'];
+            if (list is List) {
+              remoteScopes[entry.key.toString()] = list.length;
+            }
+          }
+        }
+        final diffSummary = <String, String>{};
+        if (scopes is Map) {
+          for (final localEntry in localDocuments.entries) {
+            if (localEntry.key == 'prompt_library') continue;
+            final remoteScope = scopes[localEntry.key];
+            final remoteDocs = remoteScope is Map
+                ? remoteScope['documents']
+                : null;
+            final remoteByKey = <String, dynamic>{
+              if (remoteDocs is List)
+                for (final doc in remoteDocs)
+                  if (doc is Map && doc['docKey'] != null)
+                    '${doc['docKey']}': doc['payload'],
+            };
+            var localOnly = 0;
+            var different = 0;
+            for (final local in localEntry.value) {
+              final key = '${local['docKey'] ?? ''}';
+              if (!remoteByKey.containsKey(key)) {
+                localOnly++;
+              } else if (jsonEncode(remoteByKey[key]) !=
+                  jsonEncode(local['payload'])) {
+                different++;
+              }
+            }
+            final remoteOnly = remoteByKey.keys
+                .where(
+                  (key) => !localEntry.value.any(
+                    (local) => '${local['docKey'] ?? ''}' == key,
+                  ),
+                )
+                .length;
+            diffSummary[localEntry.key] =
+                '本地独有 $localOnly / 内容不同 $different / 远端独有 $remoteOnly';
+          }
+        }
+        remoteScopeDiffSummary = diffSummary;
+      } on Object {
+        // 多 scope 统计失败不影响 Prompt Library 差异预览。
+      }
+      return PromptLibraryMergePreview(
+        localCount: localEntries.length,
+        remoteCount: remoteActive.length,
+        remoteScopes: remoteScopes,
+        conflictTitles: conflicts
+            .map((entry) => entry.title)
+            .take(20)
+            .toList(growable: false),
+        conflicts: conflicts.take(20).toList(growable: false),
+        scopeDiffSummary: remoteScopeDiffSummary,
+        localScopes: {
+          'prompt_library': localEntries.length,
+          for (final entry in localDocuments.entries)
+            entry.key: entry.value.length,
+        },
+        toPush: plan.toPush,
+        pulledActive: plan.pulledActive,
+        deletedLocalIds: plan.deletedLocalIds,
+        deletedRemoteCount: plan.deletedRemoteCount,
+      );
+    });
+  }
+
   /// 执行词库云同步 (单飞防并发)
   Future<PromptLibrarySyncResult> sync(
     PromptLibrarySyncConfig config, {
     PromptLibrarySyncMode mode = PromptLibrarySyncMode.merge,
     void Function(String stage)? onStatus,
+    Map<String, String> conflictChoices = const {},
   }) {
     final active = _inFlightSync;
     if (active != null) return active;
@@ -216,6 +447,7 @@ class PromptLibrarySyncService {
       config,
       mode: mode,
       onStatus: onStatus,
+      conflictChoices: conflictChoices,
     ).whenComplete(() => _inFlightSync = null);
   }
 
@@ -223,6 +455,7 @@ class PromptLibrarySyncService {
     PromptLibrarySyncConfig config, {
     required PromptLibrarySyncMode mode,
     void Function(String stage)? onStatus,
+    Map<String, String> conflictChoices = const {},
   }) async {
     _validateConfig(config);
     void status(String s) => onStatus?.call(s);
@@ -230,7 +463,7 @@ class PromptLibrarySyncService {
     return _withClient((client) async {
       switch (mode) {
         case PromptLibrarySyncMode.merge:
-          return _syncMerge(client, config, status);
+          return _syncMerge(client, config, status, conflictChoices);
         case PromptLibrarySyncMode.forcePush:
           return _syncForcePush(client, config, status);
         case PromptLibrarySyncMode.forcePull:
@@ -242,8 +475,9 @@ class PromptLibrarySyncService {
   Future<PromptLibrarySyncResult> _syncMerge(
     http.Client client,
     PromptLibrarySyncConfig config,
-    void Function(String) status,
-  ) async {
+    void Function(String) status, [
+    Map<String, String> conflictChoices = const {},
+  ]) async {
     status('正在读取本地词库与同步状态...');
     final localEntries = await _library.loadEntries();
     final syncState = await _library.loadSyncState();
@@ -270,6 +504,39 @@ class PromptLibrarySyncService {
       localTombstones: syncState.tombstones,
       remoteRecords: remoteSnap.entries,
     );
+
+    if (conflictChoices.isNotEmpty) {
+      final remoteById = {
+        for (final record in remoteSnap.entries)
+          if (!record.isDeleted) record.id: record,
+      };
+      final localById = {for (final entry in localEntries) entry.id: entry};
+      for (final choice in conflictChoices.entries) {
+        final preferRemote = choice.value == 'remote';
+        final remote = remoteById[choice.key];
+        final local = localById[choice.key];
+        if (remote == null) continue;
+        if (preferRemote) {
+          plan.toPush.removeWhere((record) => record.id == choice.key);
+          if (local != null &&
+              !plan.pulledActive.any((record) => record.id == choice.key)) {
+            plan.pulledActive.add(remote);
+          }
+        } else if (local != null) {
+          plan.pulledActive.removeWhere((record) => record.id == choice.key);
+          if (!plan.toPush.any((record) => record.id == choice.key)) {
+            final img = localImageHashes[choice.key];
+            plan.toPush.add(
+              RemotePromptEntryRecord.fromLocalEntry(
+                local,
+                previewHash: img?.hash,
+                previewExt: img?.ext,
+              ),
+            );
+          }
+        }
+      }
+    }
 
     // 1. 增量上传缺失预览图 + 推送变更词条
     var uploadedImages = 0;
@@ -772,15 +1039,42 @@ class PromptLibrarySyncService {
 
   Future<({int revision, List<RemotePromptEntryRecord> entries})>
   _fetchRemoteSync(http.Client client, PromptLibrarySyncConfig config) async {
-    final uri = config.resolveApiUri('/api/sync', {
-      'namespace': config.normalizedNamespace,
-    })!;
-    final resp = await client
-        .get(uri, headers: _authHeaders(config))
+    var data = <String, dynamic>{};
+    final v2Uri = config.resolveApiUri('/api/v2/sync/pull')!;
+    final v2Resp = await client
+        .post(
+          v2Uri,
+          headers: _authHeaders(
+            config,
+            extra: const {'Content-Type': 'application/json'},
+          ),
+          body: jsonEncode({
+            'namespace': config.normalizedNamespace,
+            'scopes': ['prompt_library'],
+          }),
+        )
         .timeout(_requestTimeout);
-    final data = _decodeJsonResponse(resp);
-    final revision = (data['revision'] as num?)?.toInt() ?? 0;
-    final rawEntries = data['entries'];
+    if (v2Resp.statusCode != 404 && v2Resp.statusCode != 405) {
+      data = _decodeJsonResponse(v2Resp);
+    } else {
+      final uri = config.resolveApiUri('/api/sync', {
+        'namespace': config.normalizedNamespace,
+      })!;
+      final resp = await client
+          .get(uri, headers: _authHeaders(config))
+          .timeout(_requestTimeout);
+      data = _decodeJsonResponse(resp);
+    }
+    final scopeMap = data['scopes'];
+    final scope = scopeMap is Map ? scopeMap['prompt_library'] : null;
+    final promptScope = scope is Map ? scope : data;
+    final revision =
+        (promptScope['revision'] as num?)?.toInt() ??
+        (data['revision'] as num?)?.toInt() ??
+        0;
+    final rawEntries = promptScope['entries'] is List
+        ? promptScope['entries']
+        : data['entries'];
     final entries = <RemotePromptEntryRecord>[];
     if (rawEntries is List) {
       for (final item in rawEntries) {
@@ -952,11 +1246,13 @@ class PromptLibrarySyncService {
     required String mode,
     required List<RemotePromptEntryRecord> records,
   }) async {
-    final uri = config.resolveApiUri('/api/sync/push')!;
+    final v2Uri = config.resolveApiUri('/api/v2/sync/push')!;
+    final v1Uri = config.resolveApiUri('/api/sync/push')!;
     if (mode == 'replace' || records.length <= _pushBatchSize) {
-      final resp = await client
+      final encodedEntries = records.map((e) => e.toJson()).toList();
+      var resp = await client
           .post(
-            uri,
+            v2Uri,
             headers: _authHeaders(
               config,
               extra: const {'Content-Type': 'application/json'},
@@ -964,13 +1260,33 @@ class PromptLibrarySyncService {
             body: jsonEncode({
               'namespace': config.normalizedNamespace,
               'mode': mode,
-              'entries': records.map((e) => e.toJson()).toList(),
+              'prompt_library': {'entries': encodedEntries},
             }),
           )
           .timeout(const Duration(seconds: 60));
+      if (resp.statusCode == 404 || resp.statusCode == 405) {
+        resp = await client
+            .post(
+              v1Uri,
+              headers: _authHeaders(
+                config,
+                extra: const {'Content-Type': 'application/json'},
+              ),
+              body: jsonEncode({
+                'namespace': config.normalizedNamespace,
+                'mode': mode,
+                'entries': encodedEntries,
+              }),
+            )
+            .timeout(const Duration(seconds: 60));
+      }
       try {
         final data = _decodeJsonResponse(resp);
-        return (data['revision'] as num?)?.toInt() ?? 0;
+        final scopes = data['scopes'];
+        final scope = scopes is Map ? scopes['prompt_library'] : null;
+        return (scope is Map ? (scope['revision'] as num?)?.toInt() : null) ??
+            (data['revision'] as num?)?.toInt() ??
+            0;
       } on PromptLibrarySyncException catch (e) {
         _rethrowPushError(e, records);
       }
@@ -984,7 +1300,7 @@ class PromptLibrarySyncService {
       final slice = records.sublist(i, end);
       final resp = await client
           .post(
-            uri,
+            v1Uri,
             headers: _authHeaders(
               config,
               extra: const {'Content-Type': 'application/json'},

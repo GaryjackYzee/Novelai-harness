@@ -445,7 +445,7 @@ class NovelAiInpaintTool extends AgentTool {
       // 2. 按实际图片字节解码尺寸 (导入图 params 可能是假宽高；
       //    rect 像素坐标换算也依赖真实尺寸，必须先于选区解析)
       final targetBytes =
-          await _repository.loadHistoryImageBytes(targetImage) ??
+          await _repository.loadHistoryImageForView(targetImage) ??
           targetImage.bytes;
       if (targetBytes.isEmpty) throw StateError('待修复原图缺失或为空');
       targetImage = targetImage.copyWith(bytes: targetBytes);
@@ -783,7 +783,7 @@ class NovelAiInpaintGeometryTool extends AgentTool {
       var srcH = targetImage?.params.height ?? 1024;
       if (targetImage != null) {
         final bytes =
-            await _repository.loadHistoryImageBytes(targetImage) ??
+            await _repository.loadHistoryImageForView(targetImage) ??
             targetImage.bytes;
         final dims = await AnlasCalculator.decodeImageDimensions(bytes);
         srcW = dims?.width ?? srcW;
