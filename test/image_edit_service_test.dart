@@ -148,7 +148,7 @@ void main() {
       expect(content.first['text'], '把背景换成海滩');
       expect(
         (content.last['image_url'] as Map)['url'] as String,
-        startsWith('data:image/png;base64,'),
+        startsWith('data:image/jpeg;base64,'),
       );
       expect(captured!.headers['Authorization'], 'Bearer sk-test');
     });

@@ -114,6 +114,23 @@ enum InpaintMode {
 }
 
 /// 焦点重绘几何信息 (对齐 Aaalice / NovelAI 空间布局标准)
+enum AiImageEditTask {
+  edit('edit'),
+  upscale('upscale'),
+  decompose('decompose'),
+  svgLayering('svg_layering');
+
+  final String id;
+  const AiImageEditTask(this.id);
+
+  static AiImageEditTask fromId(String? id) {
+    for (final task in AiImageEditTask.values) {
+      if (task.id == id || task.name == id) return task;
+    }
+    return AiImageEditTask.edit;
+  }
+}
+
 class InpaintGeometry {
   /// 待修复目标在原图中的绝对像素矩形边界
   final Rect focusBounds;
@@ -197,6 +214,10 @@ class InpaintParams {
 
   /// AI 整图编辑生图分辨率 (空 = 默认；1K / 2K / 4K，仅部分模型如 Gemini 3 支持 2K 以上)
   final String aiEditResolution;
+  final AiImageEditTask aiEditTask;
+  final bool aiEditTransparentBackground;
+  final String aiEditThinkingLevel;
+  final bool aiEditMultiTurn;
 
   /// 专属步数 (为 null 时继承主工作台步数)
   final int? customSteps;
@@ -220,6 +241,10 @@ class InpaintParams {
     this.customModel,
     this.aiEditAspectRatio = '',
     this.aiEditResolution = '',
+    this.aiEditTask = AiImageEditTask.edit,
+    this.aiEditTransparentBackground = false,
+    this.aiEditThinkingLevel = '',
+    this.aiEditMultiTurn = true,
     this.customSteps,
     this.customScale,
   });
@@ -244,6 +269,10 @@ class InpaintParams {
     bool clearCustomModel = false,
     String? aiEditAspectRatio,
     String? aiEditResolution,
+    AiImageEditTask? aiEditTask,
+    bool? aiEditTransparentBackground,
+    String? aiEditThinkingLevel,
+    bool? aiEditMultiTurn,
     int? customSteps,
     bool clearCustomSteps = false,
     double? customScale,
@@ -269,6 +298,11 @@ class InpaintParams {
       customModel: clearCustomModel ? null : (customModel ?? this.customModel),
       aiEditAspectRatio: aiEditAspectRatio ?? this.aiEditAspectRatio,
       aiEditResolution: aiEditResolution ?? this.aiEditResolution,
+      aiEditTask: aiEditTask ?? this.aiEditTask,
+      aiEditTransparentBackground:
+          aiEditTransparentBackground ?? this.aiEditTransparentBackground,
+      aiEditThinkingLevel: aiEditThinkingLevel ?? this.aiEditThinkingLevel,
+      aiEditMultiTurn: aiEditMultiTurn ?? this.aiEditMultiTurn,
       customSteps: clearCustomSteps ? null : (customSteps ?? this.customSteps),
       customScale: clearCustomScale ? null : (customScale ?? this.customScale),
     );
@@ -360,6 +394,11 @@ class InpaintParams {
     if (customModel != null) 'customModel': customModel!.id,
     if (aiEditAspectRatio.isNotEmpty) 'aiEditAspectRatio': aiEditAspectRatio,
     if (aiEditResolution.isNotEmpty) 'aiEditResolution': aiEditResolution,
+    if (aiEditTask != AiImageEditTask.edit) 'aiEditTask': aiEditTask.id,
+    if (aiEditTransparentBackground) 'aiEditTransparentBackground': true,
+    if (aiEditThinkingLevel.isNotEmpty)
+      'aiEditThinkingLevel': aiEditThinkingLevel,
+    if (!aiEditMultiTurn) 'aiEditMultiTurn': false,
     if (customSteps != null) 'customSteps': customSteps,
     if (customScale != null) 'customScale': customScale,
   };
@@ -412,6 +451,11 @@ class InpaintParams {
           : null,
       aiEditAspectRatio: json['aiEditAspectRatio'] as String? ?? '',
       aiEditResolution: json['aiEditResolution'] as String? ?? '',
+      aiEditTask: AiImageEditTask.fromId(json['aiEditTask'] as String?),
+      aiEditTransparentBackground:
+          json['aiEditTransparentBackground'] as bool? ?? false,
+      aiEditThinkingLevel: json['aiEditThinkingLevel'] as String? ?? '',
+      aiEditMultiTurn: json['aiEditMultiTurn'] as bool? ?? true,
       customSteps: (json['customSteps'] as num?)?.toInt(),
       customScale: (json['customScale'] as num?)?.toDouble(),
     );

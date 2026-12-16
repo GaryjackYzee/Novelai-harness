@@ -7,6 +7,7 @@ import 'endpoint_capability_cache.dart';
 import 'google_interactions_provider.dart';
 import 'llm_provider.dart';
 import 'llm_provider_factory.dart';
+import 'message_transformer.dart';
 import 'prompt_cache_policy.dart';
 import 'prompt_tool_codec.dart';
 import 'protocol_stream_executors.dart';
@@ -15,7 +16,8 @@ import 'tool_call_ids.dart';
 import '../../../data/models/llm_cache_config.dart';
 
 /// OpenAI 兼容格式提供商 (兼容 DeepSeek, Qwen, Moonshot, OpenAI, Ollama, LocalAI 等)
-class OpenAiCompatibleProvider implements LlmProvider, LlmRequestOverhead {
+class OpenAiCompatibleProvider
+    implements LlmProvider, LlmRequestOverhead, LlmMidConversationCapable {
   static String? clampPromptCacheKey(String? key) =>
       PromptCachePolicy.clampKey(key);
 
@@ -44,6 +46,8 @@ class OpenAiCompatibleProvider implements LlmProvider, LlmRequestOverhead {
 
   /// SSE 流式空闲超时上限。
   final Duration streamIdleTimeout;
+  final String? providerLabel;
+  final bool supportsVision;
 
   OpenAiCompatibleProvider({
     required this.baseUrl,
@@ -53,6 +57,8 @@ class OpenAiCompatibleProvider implements LlmProvider, LlmRequestOverhead {
     this.thinkingEffort,
     this.thinkingParamFormat,
     this.cacheConfig = const LlmCacheConfig(),
+    this.providerLabel,
+    this.supportsVision = true,
     this.promptToolUse = false,
     this.streaming = true,
     this.requestStartupTimeout = ProviderHttpTransport.requestStartupTimeout,
@@ -381,6 +387,23 @@ class OpenAiCompatibleProvider implements LlmProvider, LlmRequestOverhead {
   }
 
   @override
+  bool get supportsMidConversationSystemInput => false;
+
+  @override
+  Stream<HarnessEvent> streamChatWithOptions({
+    required List<AgentMessage> messages,
+    required List<AgentTool> tools,
+    double temperature = 0.7,
+    String? promptCacheKey,
+    bool disableToolCalling = false,
+  }) => streamChat(
+    messages: messages,
+    tools: tools,
+    temperature: temperature,
+    promptCacheKey: promptCacheKey,
+  );
+
+  @override
   Stream<HarnessEvent> streamChat({
     required List<AgentMessage> messages,
     required List<AgentTool> tools,
@@ -429,7 +452,14 @@ class OpenAiCompatibleProvider implements LlmProvider, LlmRequestOverhead {
       return;
     }
 
-    final normalizedMessages = normalizeToolCallIds(messages);
+    final transformedMessages = transformMessagesForTarget(
+      normalizeToolCallIds(messages),
+      targetProvider: providerLabel ?? '',
+      targetModel: model,
+      supportsVision: supportsVision,
+      allowImagesInErrorToolResult: true,
+    );
+    final normalizedMessages = transformedMessages;
     final promptParser = promptToolUse ? PromptToolStreamParser(tools) : null;
     if (endpoint.endsWith('/responses')) {
       yield* OpenAiResponsesExecutor(
@@ -807,6 +837,10 @@ class OpenAiCompatibleProvider implements LlmProvider, LlmRequestOverhead {
           }
         }
         pendingTagBuffer = '';
+      }
+
+      if (finishReason == 'length') {
+        yield const ResponseTruncatedEvent('length');
       }
 
       if (promptParser != null) {

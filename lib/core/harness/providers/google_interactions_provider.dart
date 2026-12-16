@@ -7,6 +7,7 @@ import '../../../data/models/llm_cache_config.dart';
 import '../tools/agent_tool.dart';
 import '../types.dart';
 import 'llm_provider.dart';
+import 'message_transformer.dart';
 import 'prompt_cache_policy.dart';
 import 'prompt_tool_codec.dart';
 import 'provider_http_transport.dart';
@@ -20,7 +21,8 @@ import 'tool_call_ids.dart';
 /// - `thought_signature` 跨轮次无损回传 (签名仅存于 thought 步的 signature 字段，
 ///   function_call 步携带 thought_signature 会被 400 拒绝)
 /// - SSE 流式事件 (`step.start` / `step.delta` / `step.stop` / `interaction.completed`) 与非流式 JSON 兜底
-class GoogleInteractionsProvider implements LlmProvider, LlmRequestOverhead {
+class GoogleInteractionsProvider
+    implements LlmProvider, LlmRequestOverhead, LlmMidConversationCapable {
   /// 官方文档指定的跳过签名校验哑值：客户端未捕获到真实签名时
   /// (旧历史/异构模型/摘要削减) 填入该值跳过当前轮的签名强制校验。
   /// 探针实证 (2026-12, gemini-4-hydrogen)：thought 步携带该值可通过校验。
@@ -45,6 +47,8 @@ class GoogleInteractionsProvider implements LlmProvider, LlmRequestOverhead {
   final bool streaming;
 
   final LlmCacheConfig cacheConfig;
+  final String? providerLabel;
+  final bool supportsVision;
   final http.Client _client;
   final bool _ownsClient;
   final Duration requestStartupTimeout;
@@ -60,6 +64,8 @@ class GoogleInteractionsProvider implements LlmProvider, LlmRequestOverhead {
     this.promptToolUse = false,
     this.streaming = true,
     this.cacheConfig = const LlmCacheConfig(),
+    this.providerLabel,
+    this.supportsVision = true,
     this.requestStartupTimeout = ProviderHttpTransport.requestStartupTimeout,
     this.streamIdleTimeout = ProviderHttpTransport.streamIdleTimeout,
     http.Client? client,
@@ -131,6 +137,23 @@ class GoogleInteractionsProvider implements LlmProvider, LlmRequestOverhead {
   }
 
   @override
+  bool get supportsMidConversationSystemInput => false;
+
+  @override
+  Stream<HarnessEvent> streamChatWithOptions({
+    required List<AgentMessage> messages,
+    required List<AgentTool> tools,
+    double temperature = 0.7,
+    String? promptCacheKey,
+    bool disableToolCalling = false,
+  }) => streamChat(
+    messages: messages,
+    tools: tools,
+    temperature: temperature,
+    promptCacheKey: promptCacheKey,
+  );
+
+  @override
   Stream<HarnessEvent> streamChat({
     required List<AgentMessage> messages,
     required List<AgentTool> tools,
@@ -149,7 +172,13 @@ class GoogleInteractionsProvider implements LlmProvider, LlmRequestOverhead {
     final uri = Uri.parse(endpoint);
     final isOfficialGoogle = uri.host == 'generativelanguage.googleapis.com';
 
-    final normalizedMessages = normalizeToolCallIds(messages);
+    final normalizedMessages = transformMessagesForTarget(
+      normalizeToolCallIds(messages),
+      targetProvider: providerLabel?.trim() ?? '',
+      targetModel: modelId,
+      supportsVision: supportsVision,
+      allowImagesInErrorToolResult: true,
+    );
     final requestBody = buildRequestBody(
       messages: normalizedMessages,
       tools: tools,

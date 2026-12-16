@@ -460,7 +460,7 @@ class PromptLibrarySyncService {
     _validateConfig(config);
     void status(String s) => onStatus?.call(s);
 
-    return _withClient((client) async {
+    final result = await _withClient((client) async {
       switch (mode) {
         case PromptLibrarySyncMode.merge:
           return _syncMerge(client, config, status, conflictChoices);
@@ -470,6 +470,20 @@ class PromptLibrarySyncService {
           return _syncForcePull(client, config, status);
       }
     });
+    await PromptLibraryService.instance.appendSyncHistory(
+      PromptLibrarySyncHistoryEntry(
+        mode: result.mode,
+        syncedAt: result.syncedAt,
+        pushedEntries: result.pushedEntries,
+        pulledEntries: result.pulledEntries,
+        deletedLocal: result.deletedLocal,
+        deletedRemote: result.deletedRemote,
+        revision: result.revision,
+        uploadedImages: result.uploadedImages,
+        downloadedImages: result.downloadedImages,
+      ),
+    );
+    return result;
   }
 
   Future<PromptLibrarySyncResult> _syncMerge(

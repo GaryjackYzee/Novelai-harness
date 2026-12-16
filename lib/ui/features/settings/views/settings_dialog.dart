@@ -201,6 +201,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
           _generalDraft.customDarkBackgroundColor == null,
       localePreference: _generalDraft.localePreference,
       uiZoom: _generalDraft.uiZoom,
+      mobileDockConfig: _generalDraft.mobileDockConfig,
       maxFrameRate: _generalDraft.maxFrameRate,
       enableStreamPreview: _generalDraft.enableStreamPreview,
       enableTagAutocomplete: _generalDraft.enableTagAutocomplete,

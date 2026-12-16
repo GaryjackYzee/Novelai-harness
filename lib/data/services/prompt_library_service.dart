@@ -85,6 +85,7 @@ class PromptLibraryService {
   /// 加载所有词组合条目 (不播种任何默认数据：文件不存在或为空即空词库，
   /// 用户删除的条目不会以任何形式复活)
   Future<List<PromptComboEntry>> loadEntries() async {
+    unawaited(cleanupStaleFiles());
     final file = await _getDataFile();
     if (!file.existsSync()) {
       _loadFailed = false;
@@ -267,6 +268,19 @@ class PromptLibraryService {
   }
 
   /// 一次性提交云同步产物并清理孤儿托管预览图
+  Future<void> clearSyncHistory() async {
+    final state = await loadSyncState();
+    if (state.history.isEmpty) return;
+    await saveSyncState(state.copyWith(history: const []));
+  }
+
+  Future<void> appendSyncHistory(PromptLibrarySyncHistoryEntry entry) async {
+    final state = await loadSyncState();
+    final history = [entry, ...state.history];
+    if (history.length > 30) history.removeRange(30, history.length);
+    await saveSyncState(state.copyWith(history: history));
+  }
+
   Future<void> applySyncOutcome({
     required List<PromptComboEntry> entries,
     required PromptLibrarySyncState syncState,
@@ -282,22 +296,78 @@ class PromptLibraryService {
   }
 
   /// 清理托管预览目录中不再被任何活跃条目引用的文件
-  Future<void> pruneOrphanedManagedPreviews(Set<String> activePaths) async {
+  Future<void> pruneOrphanedManagedPreviews(
+    Set<String> activePaths, {
+    Duration minAge = Duration.zero,
+  }) async {
     try {
       final previewDir = await _getPreviewDir();
       if (!previewDir.existsSync()) return;
       final normalizedActive = activePaths.map(p.normalize).toSet();
+      final cutoff = DateTime.now().subtract(minAge);
       await for (final entity in previewDir.list(followLinks: false)) {
         if (entity is! File) continue;
         final normalized = p.normalize(entity.path);
-        if (!normalizedActive.contains(normalized)) {
-          try {
-            await entity.delete();
-            PromptImageProbe.invalidate(entity.path);
-          } catch (_) {}
-        }
+        if (normalizedActive.contains(normalized)) continue;
+        try {
+          if (minAge > Duration.zero) {
+            final stat = await entity.stat();
+            if (stat.modified.isAfter(cutoff)) continue;
+          }
+          await entity.delete();
+          PromptImageProbe.invalidate(entity.path);
+        } catch (_) {}
       }
     } catch (_) {}
+  }
+
+  Future<int> cleanupStaleFiles({
+    Duration minAge = const Duration(minutes: 10),
+  }) async {
+    try {
+      final baseDir = Directory(
+        _customStorageDir ?? (await _getAppSupportDir()).path,
+      );
+      if (!await baseDir.exists()) return 0;
+      final previewDir = Directory(p.join(baseDir.path, 'prompt_previews'));
+      final cutoff = DateTime.now().subtract(minAge);
+      var removed = 0;
+      for (final dir in [baseDir, previewDir]) {
+        if (!await dir.exists()) continue;
+        try {
+          await for (final entity in dir.list(followLinks: false)) {
+            if (entity is! File || !entity.path.endsWith('.tmp')) continue;
+            try {
+              if (minAge > Duration.zero) {
+                final stat = await entity.stat();
+                if (stat.modified.isAfter(cutoff)) continue;
+              }
+              await entity.delete();
+              removed++;
+            } catch (_) {}
+          }
+        } catch (_) {}
+      }
+      if (await previewDir.exists()) {
+        final dataFile = await _getDataFile();
+        if (!await dataFile.exists()) return removed;
+        final raw = await dataFile.readAsString();
+        if (raw.trim().isEmpty) return removed;
+        final decoded = jsonDecode(raw);
+        if (decoded is! List) return removed;
+        final active = <String>{};
+        for (final item in decoded) {
+          if (item is! Map<String, dynamic>) return removed;
+          final entry = PromptComboEntry.fromJson(item);
+          final path = entry.previewImagePath?.trim();
+          if (path != null && path.isNotEmpty) active.add(path);
+        }
+        await pruneOrphanedManagedPreviews(active, minAge: minAge);
+      }
+      return removed;
+    } catch (_) {
+      return 0;
+    }
   }
 
   Future<void> _clearTombstonesForIds(Iterable<String> ids) async {

@@ -111,17 +111,79 @@ class PromptPreviewHashCacheEntry {
 }
 
 /// 本地持久化同步状态 (删除墓碑 + 哈希缓存 + 上次同步元信息)
+class PromptLibrarySyncHistoryEntry {
+  final PromptLibrarySyncMode mode;
+  final DateTime syncedAt;
+  final int pushedEntries;
+  final int pulledEntries;
+  final int deletedLocal;
+  final int deletedRemote;
+  final int revision;
+  final int uploadedImages;
+  final int downloadedImages;
+
+  const PromptLibrarySyncHistoryEntry({
+    required this.mode,
+    required this.syncedAt,
+    required this.pushedEntries,
+    required this.pulledEntries,
+    required this.deletedLocal,
+    required this.deletedRemote,
+    required this.revision,
+    required this.uploadedImages,
+    required this.downloadedImages,
+  });
+
+  Map<String, dynamic> toJson() => {
+    'mode': mode.name,
+    'syncedAt': syncedAt.toUtc().toIso8601String(),
+    'pushedEntries': pushedEntries,
+    'pulledEntries': pulledEntries,
+    'deletedLocal': deletedLocal,
+    'deletedRemote': deletedRemote,
+    'revision': revision,
+    'uploadedImages': uploadedImages,
+    'downloadedImages': downloadedImages,
+  };
+
+  static PromptLibrarySyncHistoryEntry? fromJson(Object? raw) {
+    if (raw is! Map) return null;
+    final mode = PromptLibrarySyncMode.values.firstWhere(
+      (value) => value.name == raw['mode'],
+      orElse: () => PromptLibrarySyncMode.merge,
+    );
+    final syncedAt = raw['syncedAt'] is String
+        ? DateTime.tryParse(raw['syncedAt'] as String)?.toUtc()
+        : null;
+    if (syncedAt == null) return null;
+    int read(String key) => raw[key] is int ? raw[key] as int : 0;
+    return PromptLibrarySyncHistoryEntry(
+      mode: mode,
+      syncedAt: syncedAt,
+      pushedEntries: read('pushedEntries'),
+      pulledEntries: read('pulledEntries'),
+      deletedLocal: read('deletedLocal'),
+      deletedRemote: read('deletedRemote'),
+      revision: read('revision'),
+      uploadedImages: read('uploadedImages'),
+      downloadedImages: read('downloadedImages'),
+    );
+  }
+}
+
 class PromptLibrarySyncState {
   final DateTime? lastSyncAt;
   final int lastRevision;
   final Map<String, DateTime> tombstones;
   final Map<String, PromptPreviewHashCacheEntry> previewHashCache;
+  final List<PromptLibrarySyncHistoryEntry> history;
 
   const PromptLibrarySyncState({
     this.lastSyncAt,
     this.lastRevision = 0,
     this.tombstones = const {},
     this.previewHashCache = const {},
+    this.history = const [],
   });
 
   PromptLibrarySyncState copyWith({
@@ -130,12 +192,14 @@ class PromptLibrarySyncState {
     int? lastRevision,
     Map<String, DateTime>? tombstones,
     Map<String, PromptPreviewHashCacheEntry>? previewHashCache,
+    List<PromptLibrarySyncHistoryEntry>? history,
   }) {
     return PromptLibrarySyncState(
       lastSyncAt: clearLastSyncAt ? null : (lastSyncAt ?? this.lastSyncAt),
       lastRevision: lastRevision ?? this.lastRevision,
       tombstones: tombstones ?? this.tombstones,
       previewHashCache: previewHashCache ?? this.previewHashCache,
+      history: history ?? this.history,
     );
   }
 
@@ -148,6 +212,7 @@ class PromptLibrarySyncState {
     'previewHashCache': {
       for (final e in previewHashCache.entries) e.key: e.value.toJson(),
     },
+    'history': [for (final item in history) item.toJson()],
   };
 
   factory PromptLibrarySyncState.fromJson(Map<String, dynamic> json) {
@@ -183,11 +248,21 @@ class PromptLibrarySyncState {
       }
     }
 
+    final history = <PromptLibrarySyncHistoryEntry>[];
+    final rawHistory = json['history'];
+    if (rawHistory is List) {
+      for (final item in rawHistory) {
+        final parsed = PromptLibrarySyncHistoryEntry.fromJson(item);
+        if (parsed != null) history.add(parsed);
+      }
+    }
+
     return PromptLibrarySyncState(
       lastSyncAt: lastSyncAt,
       lastRevision: lastRevision,
       tombstones: tombstones,
       previewHashCache: hashCache,
+      history: history,
     );
   }
 }

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../../../core/theme/theme_context_extensions.dart';
+import '../../../core/widgets/app_segmented_controls.dart';
 import '../../../core/widgets/app_transitions.dart';
 
 /// Notion 极简软框输入装饰 (无外框、柔底填充、聚焦描边)，
@@ -238,6 +239,36 @@ class _SettingsKeyFieldState extends State<SettingsKeyField> {
     return ConstrainedBox(
       constraints: BoxConstraints(maxWidth: widget.width!),
       child: field,
+    );
+  }
+}
+
+/// 设置行分段单选条。
+class SettingsSegmentedControl<T> extends StatelessWidget {
+  final T selectedValue;
+  final List<AppSegmentedItem<T>> items;
+  final ValueChanged<T>? onValueChanged;
+
+  const SettingsSegmentedControl({
+    super.key,
+    required this.selectedValue,
+    required this.items,
+    required this.onValueChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return AppSegmentedCardBar<T>(
+      items: items,
+      selectedValue: selectedValue,
+      onValueChanged: onValueChanged,
+      scrollable: true,
+      radius: AppRadius.md,
+      fontSize: 12,
+      iconSize: 13.5,
+      minHeight: 28,
+      trackPadding: const EdgeInsets.all(3),
+      itemPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
     );
   }
 }

@@ -59,9 +59,10 @@ class ModelCacheSettings extends StatelessWidget {
       width: 160,
       isExpanded: true,
       labelOf: (affinity) => switch (affinity) {
-        LlmCacheAffinity.off => l10n.settingsCacheAffinityOff,
+        LlmCacheAffinity.off => l10n.settingsCacheAffinityAuto,
         LlmCacheAffinity.openai => 'OpenAI',
         LlmCacheAffinity.openrouter => 'OpenRouter',
+      LlmCacheAffinity.disabled => l10n.settingsCacheAffinityDisabled,
       },
       onChanged: (affinity) =>
           onChanged(value.copyWith(affinity: affinity)),

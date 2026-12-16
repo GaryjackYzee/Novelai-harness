@@ -1224,6 +1224,12 @@ class NovelAiRepository {
     required NaiGenerationParams generationParams,
     String aspectRatio = '',
     String imageResolution = '',
+    AiImageEditTask task = AiImageEditTask.edit,
+    bool transparentBackground = false,
+    String thinkingLevel = '',
+    String? previousInteractionId,
+    void Function(String? interactionId)? onInteractionId,
+    void Function(List<String> svgPaths)? onSvgSaved,
     required String saveDir,
     bool enablePersistence = true,
     int maxImages = 50,
@@ -1245,42 +1251,55 @@ class NovelAiRepository {
       modelId: modelId,
       prompt: prompt.trim(),
       imageBytes: sourceImageBytes,
+      protocol: provider.protocol,
       aspectRatio: aspectRatio,
       imageResolution: imageResolution,
+      task: task,
+      transparentBackground: transparentBackground,
+      thinkingLevel: thinkingLevel,
+      previousInteractionId: previousInteractionId,
     );
 
     // 以真实字节解码分辨率为准 (导入图 / 修复图 params 可能是假宽高)
-    final dims = await AnlasCalculator.decodeImageDimensions(result.imageBytes);
-    final srcW = dims?.width ?? generationParams.width;
-    final srcH = dims?.height ?? generationParams.height;
-
-    final displayParams = generationParams.copyWith(
-      prompt: prompt.trim(),
-      width: srcW,
-      height: srcH,
-    );
-    final seed = generateRandomSeed();
-
-    return _persistInpaintResult(
-      rawFinal: result.imageBytes,
-      requestParams: displayParams,
-      seed: seed,
-      srcW: srcW,
-      srcH: srcH,
-      saveDir: saveDir,
-      enablePersistence: enablePersistence,
-      maxImages: maxImages,
-      stripMetadata: stripMetadata,
-      enableWatermark: enableWatermark,
-      keepOriginalImage: keepOriginalImage,
-      watermarkConfig: watermarkConfig,
-      watermarkBytes: watermarkBytes,
-      autoSave: autoSave,
-      imageSaveTemplate: imageSaveTemplate,
-      filePrefix: 'nai_ai_edit',
-      outputModel: modelId,
-      isAiEdited: true,
-    );
+    final rasterImages = result.images
+        .where((bytes) => bytes.isNotEmpty)
+        .toList(growable: false);
+    if (rasterImages.isEmpty) {
+      throw StateError('AI 整图编辑未返回可保存的位图结果。');
+    }
+    NaiGeneratedImage? primary;
+    for (final raster in rasterImages) {
+      final dims = await AnlasCalculator.decodeImageDimensions(raster);
+      final srcW = dims?.width ?? generationParams.width;
+      final srcH = dims?.height ?? generationParams.height;
+      final displayParams = generationParams.copyWith(
+        prompt: prompt.trim(),
+        width: srcW,
+        height: srcH,
+      );
+      final saved = await _persistInpaintResult(
+        rawFinal: raster,
+        requestParams: displayParams,
+        seed: generateRandomSeed(),
+        srcW: srcW,
+        srcH: srcH,
+        saveDir: saveDir,
+        enablePersistence: enablePersistence,
+        maxImages: maxImages,
+        stripMetadata: stripMetadata,
+        enableWatermark: enableWatermark,
+        keepOriginalImage: keepOriginalImage,
+        watermarkConfig: watermarkConfig,
+        watermarkBytes: watermarkBytes,
+        autoSave: autoSave,
+        imageSaveTemplate: imageSaveTemplate,
+        filePrefix: 'nai_ai_edit',
+        outputModel: modelId,
+        isAiEdited: true,
+      );
+      primary ??= saved;
+    }
+    return primary!;
   }
 
   /// 图像超分放大：默认官方接口；rtxScale 指定 Windows 本地 2×/4×。

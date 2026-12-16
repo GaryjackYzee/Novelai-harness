@@ -9476,6 +9476,324 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'同步差异预览'**
   String get librarySyncPreviewTitle;
+
+  /// No description provided for @styleSplitWeights.
+  ///
+  /// In zh, this message translates to:
+  /// **'拆分权重'**
+  String get styleSplitWeights;
+
+  /// No description provided for @styleCollapseWeights.
+  ///
+  /// In zh, this message translates to:
+  /// **'收起权重'**
+  String get styleCollapseWeights;
+
+  /// No description provided for @styleEditorDone.
+  ///
+  /// In zh, this message translates to:
+  /// **'完成'**
+  String get styleEditorDone;
+
+  /// No description provided for @styleEditorCreate.
+  ///
+  /// In zh, this message translates to:
+  /// **'创建'**
+  String get styleEditorCreate;
+
+  /// No description provided for @styleEditorLiveHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'修改实时生效'**
+  String get styleEditorLiveHint;
+
+  /// No description provided for @styleWeightHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'按权重块拆分'**
+  String get styleWeightHint;
+
+  /// No description provided for @chatModelErrorTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'模型调用失败'**
+  String get chatModelErrorTitle;
+
+  /// No description provided for @chatModelErrorDismiss.
+  ///
+  /// In zh, this message translates to:
+  /// **'关闭错误提示'**
+  String get chatModelErrorDismiss;
+
+  /// No description provided for @inpaintAiEditTask.
+  ///
+  /// In zh, this message translates to:
+  /// **'任务'**
+  String get inpaintAiEditTask;
+
+  /// No description provided for @inpaintAiEditTaskEdit.
+  ///
+  /// In zh, this message translates to:
+  /// **'标准编辑'**
+  String get inpaintAiEditTaskEdit;
+
+  /// No description provided for @inpaintAiEditTaskUpscale.
+  ///
+  /// In zh, this message translates to:
+  /// **'直接超分'**
+  String get inpaintAiEditTaskUpscale;
+
+  /// No description provided for @inpaintAiEditTaskDecompose.
+  ///
+  /// In zh, this message translates to:
+  /// **'图层拆分'**
+  String get inpaintAiEditTaskDecompose;
+
+  /// No description provided for @inpaintAiEditTaskSvgLayering.
+  ///
+  /// In zh, this message translates to:
+  /// **'分层 SVG'**
+  String get inpaintAiEditTaskSvgLayering;
+
+  /// No description provided for @inpaintAiEditTransparentBackground.
+  ///
+  /// In zh, this message translates to:
+  /// **'透明背景'**
+  String get inpaintAiEditTransparentBackground;
+
+  /// No description provided for @inpaintAiEditThinkingLevel.
+  ///
+  /// In zh, this message translates to:
+  /// **'思考强度'**
+  String get inpaintAiEditThinkingLevel;
+
+  /// No description provided for @inpaintAiEditDefaultThinking.
+  ///
+  /// In zh, this message translates to:
+  /// **'默认'**
+  String get inpaintAiEditDefaultThinking;
+
+  /// No description provided for @settingsCacheAffinityDisabled.
+  ///
+  /// In zh, this message translates to:
+  /// **'强制关闭'**
+  String get settingsCacheAffinityDisabled;
+
+  /// No description provided for @settingsCacheAffinityAuto.
+  ///
+  /// In zh, this message translates to:
+  /// **'自动'**
+  String get settingsCacheAffinityAuto;
+
+  /// No description provided for @librarySyncHistory.
+  ///
+  /// In zh, this message translates to:
+  /// **'同步历史'**
+  String get librarySyncHistory;
+
+  /// No description provided for @librarySyncHistoryTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'同步历史'**
+  String get librarySyncHistoryTitle;
+
+  /// No description provided for @librarySyncHistoryEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'暂无同步记录'**
+  String get librarySyncHistoryEmpty;
+
+  /// No description provided for @librarySyncHistoryClear.
+  ///
+  /// In zh, this message translates to:
+  /// **'清空历史'**
+  String get librarySyncHistoryClear;
+
+  /// No description provided for @inpaintCompareBefore.
+  ///
+  /// In zh, this message translates to:
+  /// **'对比原图'**
+  String get inpaintCompareBefore;
+
+  /// No description provided for @inpaintCompareResult.
+  ///
+  /// In zh, this message translates to:
+  /// **'查看结果'**
+  String get inpaintCompareResult;
+
+  /// No description provided for @librarySyncFilterAll.
+  ///
+  /// In zh, this message translates to:
+  /// **'全部'**
+  String get librarySyncFilterAll;
+
+  /// No description provided for @librarySyncFilterMerge.
+  ///
+  /// In zh, this message translates to:
+  /// **'合并'**
+  String get librarySyncFilterMerge;
+
+  /// No description provided for @librarySyncFilterPush.
+  ///
+  /// In zh, this message translates to:
+  /// **'上传'**
+  String get librarySyncFilterPush;
+
+  /// No description provided for @librarySyncFilterPull.
+  ///
+  /// In zh, this message translates to:
+  /// **'拉取'**
+  String get librarySyncFilterPull;
+
+  /// No description provided for @sidebarTabReference.
+  ///
+  /// In zh, this message translates to:
+  /// **'参考'**
+  String get sidebarTabReference;
+
+  /// No description provided for @img2imgStrength.
+  ///
+  /// In zh, this message translates to:
+  /// **'变化强度'**
+  String get img2imgStrength;
+
+  /// No description provided for @img2imgNoise.
+  ///
+  /// In zh, this message translates to:
+  /// **'噪声量'**
+  String get img2imgNoise;
+
+  /// No description provided for @importImageDialogTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'导入图片'**
+  String get importImageDialogTitle;
+
+  /// No description provided for @settingsSectionMobileDock.
+  ///
+  /// In zh, this message translates to:
+  /// **'移动端底部栏'**
+  String get settingsSectionMobileDock;
+
+  /// No description provided for @settingsMobileDockBehaviorTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'创作入口方式'**
+  String get settingsMobileDockBehaviorTitle;
+
+  /// No description provided for @settingsMobileDockModeMerged.
+  ///
+  /// In zh, this message translates to:
+  /// **'合并长按'**
+  String get settingsMobileDockModeMerged;
+
+  /// No description provided for @settingsMobileDockModeExpanded.
+  ///
+  /// In zh, this message translates to:
+  /// **'平铺展开'**
+  String get settingsMobileDockModeExpanded;
+
+  /// No description provided for @settingsMobileDockReset.
+  ///
+  /// In zh, this message translates to:
+  /// **'恢复默认'**
+  String get settingsMobileDockReset;
+
+  /// No description provided for @settingsMobileDockVisibleTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'已启用图标'**
+  String get settingsMobileDockVisibleTitle;
+
+  /// No description provided for @settingsMobileDockHiddenTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'未启用图标'**
+  String get settingsMobileDockHiddenTitle;
+
+  /// No description provided for @settingsMobileDockEmptyHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'已隐藏全部快捷图标，仅保留右侧生成按钮'**
+  String get settingsMobileDockEmptyHint;
+
+  /// No description provided for @settingsMobileDockItemComposer.
+  ///
+  /// In zh, this message translates to:
+  /// **'创作入口（提示词 / 参数 / 参考）'**
+  String get settingsMobileDockItemComposer;
+
+  /// No description provided for @settingsMobileDockItemConditionImage.
+  ///
+  /// In zh, this message translates to:
+  /// **'有图时'**
+  String get settingsMobileDockItemConditionImage;
+
+  /// No description provided for @settingsMobileDockItemConditionUnsaved.
+  ///
+  /// In zh, this message translates to:
+  /// **'未保存时'**
+  String get settingsMobileDockItemConditionUnsaved;
+
+  /// No description provided for @settingsMobileDockMoveUpTooltip.
+  ///
+  /// In zh, this message translates to:
+  /// **'前移'**
+  String get settingsMobileDockMoveUpTooltip;
+
+  /// No description provided for @settingsMobileDockMoveDownTooltip.
+  ///
+  /// In zh, this message translates to:
+  /// **'后移'**
+  String get settingsMobileDockMoveDownTooltip;
+
+  /// No description provided for @settingsMobileDockHideTooltip.
+  ///
+  /// In zh, this message translates to:
+  /// **'隐藏图标'**
+  String get settingsMobileDockHideTooltip;
+
+  /// No description provided for @settingsMobileDockItemMore.
+  ///
+  /// In zh, this message translates to:
+  /// **'更多'**
+  String get settingsMobileDockItemMore;
+
+  /// No description provided for @styleDeleteTag.
+  ///
+  /// In zh, this message translates to:
+  /// **'删除 tag'**
+  String get styleDeleteTag;
+
+  /// No description provided for @styleInsertTag.
+  ///
+  /// In zh, this message translates to:
+  /// **'在此处插入 tag'**
+  String get styleInsertTag;
+
+  /// No description provided for @styleInsertAtStart.
+  ///
+  /// In zh, this message translates to:
+  /// **'在开头插入'**
+  String get styleInsertAtStart;
+
+  /// No description provided for @styleNewTagHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'输入新 tag'**
+  String get styleNewTagHint;
+
+  /// No description provided for @styleSaveAndExit.
+  ///
+  /// In zh, this message translates to:
+  /// **'保存并退出'**
+  String get styleSaveAndExit;
+
+  /// No description provided for @styleDiscardExit.
+  ///
+  /// In zh, this message translates to:
+  /// **'不保存退出'**
+  String get styleDiscardExit;
 }
 
 class _AppLocalizationsDelegate

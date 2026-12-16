@@ -1,6 +1,5 @@
 import 'dart:math' as math;
 
-import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import '../../../core/context_l10n.dart';
@@ -66,56 +65,20 @@ class AgentRewindTree extends StatelessWidget {
     final width = math.max(root.width, _cardWidth) + 48;
     final height = (maxDepth + 1) * (_cardHeight + _levelGap) + 48;
 
-    return ScrollConfiguration(
-      behavior: ScrollConfiguration.of(context).copyWith(
-        scrollbars: false,
-        dragDevices: const {
-          PointerDeviceKind.touch,
-          PointerDeviceKind.mouse,
-          PointerDeviceKind.trackpad,
-          PointerDeviceKind.stylus,
-          PointerDeviceKind.invertedStylus,
-        },
-      ),
-      child: SingleChildScrollView(
-        controller: scrollController,
-        child: SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: SizedBox(
-            width: width,
-            height: height,
-            child: Stack(
-              children: [
-                Positioned.fill(
-                  child: CustomPaint(
-                    painter: _ConnectorPainter(root, colors.borderHover),
-                  ),
-                ),
-                ..._widgets(context, root),
-                if (scrollController != null)
-                  Positioned(
-                    top: 6,
-                    right: 8,
-                    child: Material(
-                      color: colors.elevatedBackground,
-                      borderRadius: BorderRadius.circular(AppRadius.md),
-                      child: IconButton(
-                        key: const ValueKey('rewind_tree_to_root'),
-                        tooltip: l10n.rewindBackToRoot,
-                        iconSize: 16,
-                        visualDensity: VisualDensity.compact,
-                        onPressed: () => scrollController!.animateTo(
-                          0,
-                          duration: const Duration(milliseconds: 180),
-                          curve: Curves.easeOut,
-                        ),
-                        icon: const Icon(Icons.vertical_align_top_rounded),
-                      ),
-                    ),
-                  ),
-              ],
+    return _RewindTreePanViewport(
+      resetTooltip: l10n.rewindBackToRoot,
+      child: SizedBox(
+        width: width,
+        height: height,
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: CustomPaint(
+                painter: _ConnectorPainter(root, colors.borderHover),
+              ),
             ),
-          ),
+            ..._widgets(context, root),
+          ],
         ),
       ),
     );
@@ -123,16 +86,47 @@ class AgentRewindTree extends StatelessWidget {
 
   _TreeNode _buildTree() {
     final root = _TreeNode.root();
+    final sessionBranches = branches
+        .where((branch) => branch.sessionId == sessionId)
+        .toList(growable: false);
+    final branchesById = {
+      for (final branch in sessionBranches) branch.id: branch,
+    };
+    final childrenByParent = <String, List<ChatBranch>>{};
+    final rootBranches = <ChatBranch>[];
+    for (final branch in sessionBranches) {
+      final parentId = branch.parentBranchId;
+      if (parentId != null &&
+          parentId != branch.id &&
+          branchesById.containsKey(parentId)) {
+        childrenByParent.putIfAbsent(parentId, () => []).add(branch);
+      } else {
+        rootBranches.add(branch);
+      }
+    }
+
+    final attached = <String>{};
+    _TreeNode buildBranch(ChatBranch branch, Set<String> stack) {
+      attached.add(branch.id);
+      final node = _TreeNode.branch(branch);
+      if (stack.contains(branch.id)) return node;
+      final nextStack = {...stack, branch.id};
+      for (final child in childrenByParent[branch.id] ?? const <ChatBranch>[]) {
+        if (attached.contains(child.id)) continue;
+        node.children.add(buildBranch(child, nextStack));
+      }
+      return node;
+    }
+
     final byCheckpoint = <String, List<ChatBranch>>{};
     final visibleForkIds = checkpoints
         .map((checkpoint) => checkpoint.userMessage.id)
         .toSet();
-    for (final branch in branches) {
-      if (branch.sessionId != sessionId) continue;
-      if (!visibleForkIds.contains(branch.forkMessageId)) {
-        root.children.add(_TreeNode.branch(branch));
-      } else {
+    for (final branch in rootBranches) {
+      if (visibleForkIds.contains(branch.forkMessageId)) {
         byCheckpoint.putIfAbsent(branch.forkMessageId, () => []).add(branch);
+      } else {
+        root.children.add(buildBranch(branch, const {}));
       }
     }
     _TreeNode? buildCheckpoint(int index) {
@@ -140,14 +134,22 @@ class AgentRewindTree extends StatelessWidget {
       final node = _TreeNode.checkpoint(checkpoints[index]);
       final next = buildCheckpoint(index + 1);
       if (next != null) node.children.add(next);
-      for (final branch in byCheckpoint[checkpoints[index].userMessage.id] ?? const <ChatBranch>[]) {
-        node.children.add(_TreeNode.branch(branch));
+      for (final branch
+          in byCheckpoint[checkpoints[index].userMessage.id] ??
+              const <ChatBranch>[]) {
+        node.children.add(buildBranch(branch, const {}));
       }
       return node;
     }
 
     final first = buildCheckpoint(0);
     if (first != null) root.children.add(first);
+    // 修复旧数据、缺失父分支或环形父子关系：确保所有分支仍然可达。
+    for (final branch in sessionBranches) {
+      if (!attached.contains(branch.id)) {
+        root.children.add(buildBranch(branch, const {}));
+      }
+    }
     return root;
   }
 
@@ -241,6 +243,69 @@ class AgentRewindTree extends StatelessWidget {
     );
     visit(root, 0);
     return result;
+  }
+}
+
+class _RewindTreePanViewport extends StatefulWidget {
+  final Widget child;
+  final String resetTooltip;
+
+  const _RewindTreePanViewport({
+    required this.child,
+    required this.resetTooltip,
+  });
+
+  @override
+  State<_RewindTreePanViewport> createState() =>
+      _RewindTreePanViewportState();
+}
+
+class _RewindTreePanViewportState extends State<_RewindTreePanViewport> {
+  final TransformationController _controller = TransformationController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return ClipRect(
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: InteractiveViewer(
+              transformationController: _controller,
+              constrained: false,
+              boundaryMargin: const EdgeInsets.all(240),
+              minScale: 0.45,
+              maxScale: 2.2,
+              panEnabled: true,
+              scaleEnabled: true,
+              child: widget.child,
+            ),
+          ),
+          Positioned(
+            top: 6,
+            right: 8,
+            child: Material(
+              color: colors.elevatedBackground,
+              borderRadius: BorderRadius.circular(AppRadius.md),
+              child: IconButton(
+                key: const ValueKey('rewind_tree_to_root'),
+                tooltip: widget.resetTooltip,
+                iconSize: 16,
+                visualDensity: VisualDensity.compact,
+                onPressed: () => _controller.value = Matrix4.identity(),
+                icon: const Icon(Icons.vertical_align_top_rounded),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
 

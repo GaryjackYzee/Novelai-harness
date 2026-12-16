@@ -781,7 +781,16 @@ class _StudioViewState extends State<StudioView> {
                         child: ImageCanvasCard(
                           compact: true,
                           viewModel: _viewModel,
+                          activeComposerTab: _viewModel.activeSidebarTab,
                           onSentToInpaint: () => _setMobilePage(0),
+                          onOpenComposer: (tab) {
+                            if (tab == null) return;
+                            _viewModel.setActiveSidebarTab(
+                              tab,
+                              expandSidebar: false,
+                            );
+                            _setMobilePage(0);
+                          },
                         ),
                       ),
                       // Page 2: AI 助手面板 (批注模式依然保活助手，不替换为桌面拖拽历史条)

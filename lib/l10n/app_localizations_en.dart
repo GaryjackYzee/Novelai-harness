@@ -5443,4 +5443,165 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get librarySyncPreviewTitle => 'Sync diff preview';
+
+  @override
+  String get styleSplitWeights => 'Split weights';
+
+  @override
+  String get styleCollapseWeights => 'Collapse weights';
+
+  @override
+  String get styleEditorDone => 'Done';
+
+  @override
+  String get styleEditorCreate => 'Create';
+
+  @override
+  String get styleEditorLiveHint => 'Changes apply live';
+
+  @override
+  String get styleWeightHint => 'Split by weight blocks';
+
+  @override
+  String get chatModelErrorTitle => 'Model request failed';
+
+  @override
+  String get chatModelErrorDismiss => 'Dismiss error';
+
+  @override
+  String get inpaintAiEditTask => 'Task';
+
+  @override
+  String get inpaintAiEditTaskEdit => 'Standard edit';
+
+  @override
+  String get inpaintAiEditTaskUpscale => 'Direct upscale';
+
+  @override
+  String get inpaintAiEditTaskDecompose => 'Layer decomposition';
+
+  @override
+  String get inpaintAiEditTaskSvgLayering => 'Layered SVG';
+
+  @override
+  String get inpaintAiEditTransparentBackground => 'Transparent background';
+
+  @override
+  String get inpaintAiEditThinkingLevel => 'Thinking level';
+
+  @override
+  String get inpaintAiEditDefaultThinking => 'Default';
+
+  @override
+  String get settingsCacheAffinityDisabled => 'Force off';
+
+  @override
+  String get settingsCacheAffinityAuto => 'Auto';
+
+  @override
+  String get librarySyncHistory => 'Sync history';
+
+  @override
+  String get librarySyncHistoryTitle => 'Sync history';
+
+  @override
+  String get librarySyncHistoryEmpty => 'No sync history yet';
+
+  @override
+  String get librarySyncHistoryClear => 'Clear history';
+
+  @override
+  String get inpaintCompareBefore => 'Compare original';
+
+  @override
+  String get inpaintCompareResult => 'View result';
+
+  @override
+  String get librarySyncFilterAll => 'All';
+
+  @override
+  String get librarySyncFilterMerge => 'Merge';
+
+  @override
+  String get librarySyncFilterPush => 'Push';
+
+  @override
+  String get librarySyncFilterPull => 'Pull';
+
+  @override
+  String get sidebarTabReference => 'Ref';
+
+  @override
+  String get img2imgStrength => 'Strength';
+
+  @override
+  String get img2imgNoise => 'Noise';
+
+  @override
+  String get importImageDialogTitle => 'Import Image';
+
+  @override
+  String get settingsSectionMobileDock => 'Mobile Bottom Dock';
+
+  @override
+  String get settingsMobileDockBehaviorTitle => 'Composer Entry';
+
+  @override
+  String get settingsMobileDockModeMerged => 'Merged (Hold)';
+
+  @override
+  String get settingsMobileDockModeExpanded => 'Expanded';
+
+  @override
+  String get settingsMobileDockReset => 'Reset';
+
+  @override
+  String get settingsMobileDockVisibleTitle => 'Active Icons';
+
+  @override
+  String get settingsMobileDockHiddenTitle => 'Hidden Icons';
+
+  @override
+  String get settingsMobileDockEmptyHint =>
+      'All shortcut icons hidden (Generate button remains)';
+
+  @override
+  String get settingsMobileDockItemComposer =>
+      'Composer (Prompts / Params / Ref)';
+
+  @override
+  String get settingsMobileDockItemConditionImage => 'With image';
+
+  @override
+  String get settingsMobileDockItemConditionUnsaved => 'Unsaved';
+
+  @override
+  String get settingsMobileDockMoveUpTooltip => 'Move left';
+
+  @override
+  String get settingsMobileDockMoveDownTooltip => 'Move right';
+
+  @override
+  String get settingsMobileDockHideTooltip => 'Hide icon';
+
+  @override
+  String get settingsMobileDockItemMore => 'More';
+
+  @override
+  String get styleDeleteTag => 'Delete tag';
+
+  @override
+  String get styleInsertTag => 'Insert tag here';
+
+  @override
+  String get styleInsertAtStart => 'Insert at start';
+
+  @override
+  String get styleNewTagHint => 'Enter new tag';
+
+  @override
+  String get styleSaveAndExit => 'Save and exit';
+
+  @override
+  String get styleDiscardExit => 'Discard and exit';
 }

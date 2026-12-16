@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
+import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:sqlite3/sqlite3.dart';
 import 'tag_dictionary_service.dart';
@@ -285,7 +286,36 @@ class TagDictionaryUpdateService {
   }
 
   /// 启动时应用已安装的在线词库 (无则继续使用内置资产词库)
+  static final RegExp _staleTempFilePattern = RegExp(
+    r'^(?:tag_download_\d+\.tmp\.sqlite|danbooru(?:\.[^.]+)?\.tmp\.tsv)$',
+  );
+
+  Future<int> cleanupStaleTempFiles() async {
+    if (_inFlightUpdate != null) return 0;
+    try {
+      final dir = await _baseDir();
+      if (!await dir.exists()) return 0;
+      var removed = 0;
+      await for (final entity in dir.list(followLinks: false)) {
+        if (entity is! File) continue;
+        if (!_staleTempFilePattern.hasMatch(p.basename(entity.path))) continue;
+        try {
+          await entity.delete();
+          removed++;
+        } catch (_) {}
+      }
+      return removed;
+    } on MissingPluginException {
+      return 0;
+    } on FileSystemException {
+      return 0;
+    } catch (_) {
+      return 0;
+    }
+  }
+
   Future<void> applyInstalledAtStartup() async {
+    unawaited(cleanupStaleTempFiles());
     try {
       await TagDictionaryService.instance.ensureLoaded();
       if (TagDictionaryService.instance.loadedFromInstalled) return;

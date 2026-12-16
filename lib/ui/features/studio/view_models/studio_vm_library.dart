@@ -11,12 +11,21 @@ mixin _StudioLibraryMixin on _StudioCore {
   bool get isSyncingPromptLibrary => _isSyncingPromptLibrary;
   String? get promptSyncStage => _promptSyncStage;
   DateTime? get lastPromptSyncAt => _lastPromptSyncAt;
+  List<PromptLibrarySyncHistoryEntry> get promptSyncHistory =>
+      List.unmodifiable(_promptSyncHistory);
   PromptLibrarySyncResult? get lastPromptSyncResult => _lastPromptSyncResult;
   PromptLibrarySyncConfig get promptLibrarySyncConfig => PromptLibrarySyncConfig(
     endpoint: _config.promptSyncEndpoint,
     token: _config.promptSyncToken,
     namespace: _config.promptSyncNamespace,
   );
+
+  Future<void> clearPromptSyncHistory() async {
+    await _promptLibraryService.clearSyncHistory();
+    _promptSyncHistory = const [];
+    promptLibraryNotifier.value++;
+    notifyListeners();
+  }
 
   /// 加载词组合列表
   @override
@@ -26,6 +35,7 @@ mixin _StudioLibraryMixin on _StudioCore {
       final syncState = await _promptLibraryService.loadSyncState();
       _promptLibraryEntries = List.unmodifiable(entries);
       _lastPromptSyncAt = syncState.lastSyncAt;
+      _promptSyncHistory = List.unmodifiable(syncState.history);
       promptLibraryNotifier.value++;
       notifyListeners();
     } catch (error) {

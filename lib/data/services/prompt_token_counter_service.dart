@@ -78,6 +78,8 @@ class PromptTokenUsage {
 ///   V5 Auto Text) + 全部启用角色的正向词；
 /// - 负向计数 = 生效负面词 (UC 预设 + nsfw 前置 + 用户词) + 角色负面词。
 class PromptTokenCounterService {
+  /// 分词器就绪状态变化通知（供提示词页刷新 Token 计数缓存）。
+  final ValueNotifier<int> readyRevision = ValueNotifier<int>(0);
   PromptTokenCounterService._();
 
   static final PromptTokenCounterService instance =
@@ -114,6 +116,7 @@ class PromptTokenCounterService {
       ).then((encoder) {
         _t5 = encoder;
         _singleCountCache.removeWhere((k, _) => k.$1 == NaiTokenizerKind.t5);
+        readyRevision.value++;
       }).catchError((Object e, StackTrace st) {
         _t5Loading = null;
         Error.throwWithStackTrace(e, st);
@@ -125,6 +128,7 @@ class PromptTokenCounterService {
         _singleCountCache.removeWhere(
           (k, _) => k.$1 == NaiTokenizerKind.qwen35,
         );
+        readyRevision.value++;
       }).catchError((Object e, StackTrace st) {
         _qwenLoading = null;
         Error.throwWithStackTrace(e, st);

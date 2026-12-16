@@ -5125,4 +5125,163 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get librarySyncPreviewTitle => '同步差异预览';
+
+  @override
+  String get styleSplitWeights => '拆分权重';
+
+  @override
+  String get styleCollapseWeights => '收起权重';
+
+  @override
+  String get styleEditorDone => '完成';
+
+  @override
+  String get styleEditorCreate => '创建';
+
+  @override
+  String get styleEditorLiveHint => '修改实时生效';
+
+  @override
+  String get styleWeightHint => '按权重块拆分';
+
+  @override
+  String get chatModelErrorTitle => '模型调用失败';
+
+  @override
+  String get chatModelErrorDismiss => '关闭错误提示';
+
+  @override
+  String get inpaintAiEditTask => '任务';
+
+  @override
+  String get inpaintAiEditTaskEdit => '标准编辑';
+
+  @override
+  String get inpaintAiEditTaskUpscale => '直接超分';
+
+  @override
+  String get inpaintAiEditTaskDecompose => '图层拆分';
+
+  @override
+  String get inpaintAiEditTaskSvgLayering => '分层 SVG';
+
+  @override
+  String get inpaintAiEditTransparentBackground => '透明背景';
+
+  @override
+  String get inpaintAiEditThinkingLevel => '思考强度';
+
+  @override
+  String get inpaintAiEditDefaultThinking => '默认';
+
+  @override
+  String get settingsCacheAffinityDisabled => '强制关闭';
+
+  @override
+  String get settingsCacheAffinityAuto => '自动';
+
+  @override
+  String get librarySyncHistory => '同步历史';
+
+  @override
+  String get librarySyncHistoryTitle => '同步历史';
+
+  @override
+  String get librarySyncHistoryEmpty => '暂无同步记录';
+
+  @override
+  String get librarySyncHistoryClear => '清空历史';
+
+  @override
+  String get inpaintCompareBefore => '对比原图';
+
+  @override
+  String get inpaintCompareResult => '查看结果';
+
+  @override
+  String get librarySyncFilterAll => '全部';
+
+  @override
+  String get librarySyncFilterMerge => '合并';
+
+  @override
+  String get librarySyncFilterPush => '上传';
+
+  @override
+  String get librarySyncFilterPull => '拉取';
+
+  @override
+  String get sidebarTabReference => '参考';
+
+  @override
+  String get img2imgStrength => '变化强度';
+
+  @override
+  String get img2imgNoise => '噪声量';
+
+  @override
+  String get importImageDialogTitle => '导入图片';
+
+  @override
+  String get settingsSectionMobileDock => '移动端底部栏';
+
+  @override
+  String get settingsMobileDockBehaviorTitle => '创作入口方式';
+
+  @override
+  String get settingsMobileDockModeMerged => '合并长按';
+
+  @override
+  String get settingsMobileDockModeExpanded => '平铺展开';
+
+  @override
+  String get settingsMobileDockReset => '恢复默认';
+
+  @override
+  String get settingsMobileDockVisibleTitle => '已启用图标';
+
+  @override
+  String get settingsMobileDockHiddenTitle => '未启用图标';
+
+  @override
+  String get settingsMobileDockEmptyHint => '已隐藏全部快捷图标，仅保留右侧生成按钮';
+
+  @override
+  String get settingsMobileDockItemComposer => '创作入口（提示词 / 参数 / 参考）';
+
+  @override
+  String get settingsMobileDockItemConditionImage => '有图时';
+
+  @override
+  String get settingsMobileDockItemConditionUnsaved => '未保存时';
+
+  @override
+  String get settingsMobileDockMoveUpTooltip => '前移';
+
+  @override
+  String get settingsMobileDockMoveDownTooltip => '后移';
+
+  @override
+  String get settingsMobileDockHideTooltip => '隐藏图标';
+
+  @override
+  String get settingsMobileDockItemMore => '更多';
+
+  @override
+  String get styleDeleteTag => '删除 tag';
+
+  @override
+  String get styleInsertTag => '在此处插入 tag';
+
+  @override
+  String get styleInsertAtStart => '在开头插入';
+
+  @override
+  String get styleNewTagHint => '输入新 tag';
+
+  @override
+  String get styleSaveAndExit => '保存并退出';
+
+  @override
+  String get styleDiscardExit => '不保存退出';
 }

@@ -605,6 +605,36 @@ class SkillPackageService {
     await File(path).writeAsBytes(bytes, flush: true);
   }
 
+  /// 清理不再被任何已保存技能引用的孤儿 pkg_* 目录。
+  Future<int> pruneOrphanedPackages(
+    Set<String> activePackageIds, {
+    Duration minAge = const Duration(minutes: 1),
+  }) async {
+    try {
+      final root = await _rootDirectory();
+      if (!await root.exists()) return 0;
+      final cutoff = DateTime.now().subtract(minAge);
+      var removed = 0;
+      await for (final entity in root.list(followLinks: false)) {
+        if (entity is! Directory) continue;
+        final id = p.basename(entity.path);
+        if (!RegExp(r'^pkg_[a-zA-Z0-9]+$').hasMatch(id)) continue;
+        if (activePackageIds.contains(id)) continue;
+        try {
+          if (minAge > Duration.zero) {
+            final stat = await entity.stat();
+            if (stat.modified.isAfter(cutoff)) continue;
+          }
+          await entity.delete(recursive: true);
+          removed++;
+        } catch (_) {}
+      }
+      return removed;
+    } catch (_) {
+      return 0;
+    }
+  }
+
   Future<void> deletePackage(Skill skill) async {
     if (skill.packageId == null) return;
     final directory = await _packageDirectory(skill.packageId!);

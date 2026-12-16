@@ -141,7 +141,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('默认'));
+    await tester.tap(find.text('默认').first);
     await tester.pumpAndSettle();
     await tester.tap(find.text('4K').last);
     await tester.pumpAndSettle();

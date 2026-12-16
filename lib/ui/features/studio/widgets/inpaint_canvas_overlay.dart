@@ -79,6 +79,7 @@ class _InpaintRepairCanvasState extends State<InpaintRepairCanvas> {
   // 原始多指/鼠标状态机 (同时处理单指绘制、单点盖章、中/右键平移、双指捏合缩放平移)
   final Map<int, Offset> _activePointers = {};
   bool _isPinchZooming = false;
+  bool _showBefore = false;
   Offset _lastPinchFocal = Offset.zero;
   double _lastPinchSpan = 1.0;
   bool _isViewportPanning = false;
@@ -198,6 +199,9 @@ class _InpaintRepairCanvasState extends State<InpaintRepairCanvas> {
 
   void _onViewModelChanged() {
     if (!mounted) return;
+    if (_showBefore) {
+      setState(() => _showBefore = false);
+    }
     _syncTrackedImageDims(resetOnChange: true);
   }
 
@@ -940,7 +944,11 @@ class _InpaintRepairCanvasState extends State<InpaintRepairCanvas> {
       builder: (context, _) {
         final vm = widget.viewModel;
         final inpaint = vm.inpaintParams;
-        final image = vm.inpaintSourceImage;
+        final currentImage = vm.inpaintSourceImage;
+        final beforeImage = vm.inpaintBeforeImage;
+        final image = _showBefore && beforeImage != null
+            ? beforeImage
+            : currentImage;
         final isAiEdit = inpaint.mode == InpaintMode.aiEdit;
         final isExecuting = vm.isExecutingInpaint || vm.isExecutingAiEdit;
 
@@ -972,6 +980,38 @@ class _InpaintRepairCanvasState extends State<InpaintRepairCanvas> {
                   showStartAction: false,
                 ),
               ),
+              if (_showBefore)
+                const Positioned.fill(
+                  child: AbsorbPointer(child: SizedBox.expand()),
+                ),
+              if (beforeImage != null && currentImage != null)
+                Positioned(
+                  top: 12,
+                  left: 12,
+                  child: TextButton.icon(
+                    onPressed: () => setState(() => _showBefore = !_showBefore),
+                    icon: Icon(
+                      _showBefore
+                          ? Icons.visibility_rounded
+                          : Icons.compare_rounded,
+                      size: 16,
+                    ),
+                    label: Text(
+                      _showBefore
+                          ? l10n.inpaintCompareResult
+                          : l10n.inpaintCompareBefore,
+                    ),
+                    style: TextButton.styleFrom(
+                      backgroundColor: context.colors.cardBackground
+                          .withValues(alpha: 0.88),
+                      foregroundColor: context.colors.textPrimary,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
+                    ),
+                  ),
+                ),
             ],
           );
         }

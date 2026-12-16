@@ -299,6 +299,8 @@ class AgentPreset {
   /// 是否允许通过 CodeMode 调用已连接的 MCP 服务工具（默认开启）
   final bool allowMcpTools;
 
+  final List<String> pinnedSkillIds;
+
   final bool isBuiltin;
 
   const AgentPreset({
@@ -310,6 +312,7 @@ class AgentPreset {
     this.enabledToolNames = const [],
     this.allowedModifiableParams = const [],
     this.allowMcpTools = true,
+    this.pinnedSkillIds = const [],
     this.isBuiltin = false,
   });
 
@@ -334,6 +337,7 @@ class AgentPreset {
     List<String>? enabledToolNames,
     List<String>? allowedModifiableParams,
     bool? allowMcpTools,
+    List<String>? pinnedSkillIds,
     bool? isBuiltin,
   }) {
     return AgentPreset(
@@ -346,6 +350,7 @@ class AgentPreset {
       allowedModifiableParams:
           allowedModifiableParams ?? List.from(this.allowedModifiableParams),
       allowMcpTools: allowMcpTools ?? this.allowMcpTools,
+      pinnedSkillIds: pinnedSkillIds ?? List.from(this.pinnedSkillIds),
       isBuiltin: isBuiltin ?? this.isBuiltin,
     );
   }
@@ -360,6 +365,7 @@ class AgentPreset {
       'enabledToolNames': enabledToolNames,
       'allowedModifiableParams': allowedModifiableParams,
       'allowMcpTools': allowMcpTools,
+      'pinnedSkillIds': pinnedSkillIds,
       'isBuiltin': isBuiltin,
     };
   }
@@ -393,6 +399,11 @@ class AgentPreset {
         PresetParamKeys.all,
       ),
       allowMcpTools: json['allowMcpTools'] as bool? ?? true,
+      pinnedSkillIds:
+          (json['pinnedSkillIds'] as List<dynamic>?)
+              ?.map((e) => e.toString())
+              .toList() ??
+          const [],
       isBuiltin: json['isBuiltin'] as bool? ?? false,
     );
   }

@@ -2,6 +2,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import '../../../../data/models/mobile_dock_config.dart';
 import '../../../../data/models/prompt_library_sync_models.dart';
 import '../../../../data/services/config_service.dart';
 import '../../../../data/models/nai_generation_params.dart';
@@ -23,6 +24,7 @@ import '../../../core/widgets/app_section_header.dart';
 import '../../../core/widgets/app_setting_tile.dart';
 import '../../../core/widgets/app_transitions.dart';
 import '../../../core/widgets/smooth_scroll_controller.dart';
+import 'mobile_dock_settings_section.dart';
 import 'settings_shared.dart';
 import 'image_save_template_settings.dart';
 
@@ -91,6 +93,7 @@ class GeneralSettingsDraft {
       embeddingMode = config.embeddingMode,
       opusFreeMode = config.opusFreeMode,
       themeMode = config.themeMode,
+      mobileDockConfig = config.mobileDockConfig,
       accentMode = config.accentMode,
       accentVariant = config.accentVariant,
       accentSeedColor = config.accentSeedColor,
@@ -194,6 +197,7 @@ class GeneralSettingsDraft {
 
   /// 全局 UI 缩放 (浏览器式整体缩放)，保存时聚合进 AppConfig
   double uiZoom;
+  MobileDockConfig mobileDockConfig;
 
   /// 最大渲染帧率上限 (`0` = 不限制)，保存时聚合进 AppConfig
   int maxFrameRate;
@@ -1127,6 +1131,12 @@ class _GeneralSettingsTabState extends State<GeneralSettingsTab> {
                 title: l10n.settingsOpusTitle,
                 value: _draft.opusFreeMode,
                 onChanged: (val) => setState(() => _draft.opusFreeMode = val),
+              ),
+              const SizedBox(height: 16),
+              MobileDockSettingsSection(
+                config: _draft.mobileDockConfig,
+                onChanged: (value) =>
+                    setState(() => _draft.mobileDockConfig = value),
               ),
             ],
           ),

@@ -391,6 +391,118 @@ class _PromptLibrarySyncDialogState extends State<PromptLibrarySyncDialog> {
     }
   }
 
+  Future<void> _showSyncHistory(BuildContext context) async {
+    final l10n = context.l10n;
+    final history = widget.viewModel.promptSyncHistory;
+    PromptLibrarySyncMode? filter;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) {
+          final visible = filter == null
+              ? history
+              : history.where((entry) => entry.mode == filter).toList();
+          return AlertDialog(
+            title: Text(l10n.librarySyncHistoryTitle),
+            content: SizedBox(
+              width: 480,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Wrap(
+                    spacing: 6,
+                    children: [
+                      FilterChip(
+                        label: Text(l10n.librarySyncFilterAll),
+                        selected: filter == null,
+                        onSelected: (_) => setDialogState(() => filter = null),
+                      ),
+                      FilterChip(
+                        label: Text(l10n.librarySyncFilterMerge),
+                        selected: filter == PromptLibrarySyncMode.merge,
+                        onSelected: (_) => setDialogState(
+                          () => filter = PromptLibrarySyncMode.merge,
+                        ),
+                      ),
+                      FilterChip(
+                        label: Text(l10n.librarySyncFilterPush),
+                        selected: filter == PromptLibrarySyncMode.forcePush,
+                        onSelected: (_) => setDialogState(
+                          () => filter = PromptLibrarySyncMode.forcePush,
+                        ),
+                      ),
+                      FilterChip(
+                        label: Text(l10n.librarySyncFilterPull),
+                        selected: filter == PromptLibrarySyncMode.forcePull,
+                        onSelected: (_) => setDialogState(
+                          () => filter = PromptLibrarySyncMode.forcePull,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  if (visible.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 18),
+                      child: Text(l10n.librarySyncHistoryEmpty),
+                    )
+                  else
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxHeight: 400),
+                      child: ListView.separated(
+                        shrinkWrap: true,
+                        itemCount: visible.length,
+                        separatorBuilder: (_, _) => const Divider(height: 1),
+                        itemBuilder: (context, index) {
+                          final item = visible[index];
+                          final time = DateFormat(
+                            'yyyy-MM-dd HH:mm',
+                          ).format(item.syncedAt.toLocal());
+                          return ListTile(
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                            title: Text(time),
+                            subtitle: Text(
+                              '${switch (item.mode) {
+                                PromptLibrarySyncMode.merge =>
+                                  l10n.librarySyncFilterMerge,
+                                PromptLibrarySyncMode.forcePush =>
+                                  l10n.librarySyncFilterPush,
+                                PromptLibrarySyncMode.forcePull =>
+                                  l10n.librarySyncFilterPull,
+                              }} · +${item.pushedEntries} / -${item.pulledEntries}'
+                              ' · 本地删除 ${item.deletedLocal} · 云端删除 ${item.deletedRemote}',
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            actions: [
+              if (history.isNotEmpty)
+                TextButton(
+                  onPressed: () async {
+                    await widget.viewModel.clearPromptSyncHistory();
+                    if (dialogContext.mounted) {
+                      Navigator.of(dialogContext).pop();
+                    }
+                  },
+                  child: Text(l10n.librarySyncHistoryClear),
+                ),
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(),
+                child: Text(l10n.commonClose),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
@@ -432,7 +544,16 @@ class _PromptLibrarySyncDialogState extends State<PromptLibrarySyncDialog> {
                   stage: stage,
                   lastSyncText: lastSyncText,
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 6),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    onPressed: () => _showSyncHistory(context),
+                    icon: const Icon(Icons.history_rounded, size: 16),
+                    label: Text(l10n.librarySyncHistory),
+                  ),
+                ),
+                const SizedBox(height: 6),
                 AppActionButton(
                   icon: Icons.compare_arrows_rounded,
                   label: l10n.librarySyncPreviewButton,

@@ -38,6 +38,8 @@ abstract final class AppMotionDurations {
   /// 320ms - 头像/标签悬停抬升 (`--avatar-dur`)
   static const Duration avatarHover = Duration(milliseconds: 320);
 
+  static const Duration morphVisibility = Duration(milliseconds: 280);
+
   /// 350ms - 中等过渡 (面板关闭、Toast 打开、流式淡入) (`--duration-medium`)
   static const Duration medium = Duration(milliseconds: 350);
 
@@ -132,6 +134,9 @@ abstract final class AppMotionCurves {
   /// 平滑减速度曲线 (`cubic-bezier(0.22, 1.0, 0.36, 1.0)`)
   ///
   /// 适用于弹窗、下拉、面板展开收起、页面侧滑与尺寸变化。
+  static const Curve tactileBounce = Cubic(0.34, 1.48, 0.64, 1.0);
+  static const Curve morphOut = Cubic(0.20, 0.90, 0.30, 1.0);
+
   static const Curve smoothOut = Cubic(0.22, 1.0, 0.36, 1.0);
 
   /// 对称缓入缓出 (`ease-in-out`)

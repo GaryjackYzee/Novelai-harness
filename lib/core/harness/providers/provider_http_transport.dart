@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'package:http/http.dart' as http;
 import '../types.dart';
 import 'endpoint_capability_cache.dart';
@@ -200,6 +201,51 @@ class ProviderHttpTransport {
   }
 
   /// 读取非 200 HTTP 响应体并封装为 [ErrorEvent]。
+  /// 解析服务端重试控制头。
+  static ({Duration? retryAfter, bool? serverShouldRetry}) parseRetryHeaders(
+    Map<String, String> headers, {
+    DateTime? now,
+  }) {
+    if (headers.isEmpty) {
+      return (retryAfter: null, serverShouldRetry: null);
+    }
+    final lower = <String, String>{
+      for (final entry in headers.entries)
+        entry.key.toLowerCase(): entry.value.trim(),
+    };
+    bool? shouldRetry;
+    final rawShouldRetry = lower['x-should-retry']?.toLowerCase();
+    if (rawShouldRetry == 'true') {
+      shouldRetry = true;
+    } else if (rawShouldRetry == 'false') {
+      shouldRetry = false;
+    }
+    Duration? retryAfter;
+    final rawMs = lower['retry-after-ms'];
+    if (rawMs != null && rawMs.isNotEmpty) {
+      final ms = double.tryParse(rawMs);
+      if (ms != null && ms.isFinite && ms >= 0) {
+        retryAfter = Duration(microseconds: (ms * 1000).round());
+      }
+    }
+    if (retryAfter == null) {
+      final rawAfter = lower['retry-after'];
+      if (rawAfter != null && rawAfter.isNotEmpty) {
+        final seconds = double.tryParse(rawAfter);
+        if (seconds != null && seconds.isFinite && seconds >= 0) {
+          retryAfter = Duration(milliseconds: (seconds * 1000).round());
+        } else {
+          try {
+            final targetTime = HttpDate.parse(rawAfter);
+            final diff = targetTime.difference(now ?? DateTime.now().toUtc());
+            retryAfter = diff.isNegative ? Duration.zero : diff;
+          } catch (_) {}
+        }
+      }
+    }
+    return (retryAfter: retryAfter, serverShouldRetry: shouldRetry);
+  }
+
   static Future<ErrorEvent> readHttpErrorEvent(
     http.StreamedResponse response, {
     Duration timeout = requestStartupTimeout,

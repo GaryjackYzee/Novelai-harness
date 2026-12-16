@@ -67,6 +67,9 @@ class ChatBranch {
   final List<AgentMessage> messages;
   final String? filePath;
 
+  /// 回溯来源分支；为 null 时表示从主时间线回溯。
+  final String? parentBranchId;
+
   const ChatBranch({
     required this.id,
     required this.sessionId,
@@ -75,6 +78,7 @@ class ChatBranch {
     required this.createdAt,
     required this.messages,
     this.filePath,
+    this.parentBranchId,
   });
 }
 
@@ -86,6 +90,7 @@ Map<String, dynamic> chatBranchToJson(ChatBranch branch) => {
   'label': branch.label,
   'createdAt': branch.createdAt.toIso8601String(),
   'filePath': branch.filePath,
+  'parentBranchId': branch.parentBranchId,
 };
 
 ChatBranch chatBranchFromJson(Map<String, dynamic> json) => ChatBranch(
@@ -96,4 +101,7 @@ ChatBranch chatBranchFromJson(Map<String, dynamic> json) => ChatBranch(
   createdAt: DateTime.tryParse('${json['createdAt'] ?? ''}') ?? DateTime.now(),
   messages: const [],
   filePath: json['filePath'] is String ? json['filePath'] as String : null,
+  parentBranchId: json['parentBranchId'] is String
+      ? json['parentBranchId'] as String
+      : null,
 );

@@ -129,6 +129,7 @@ class AgentChatCardState extends State<AgentChatCard> {
   List<AgentMessage>? _frozenMessages;
   bool _frozenStreamingActive = false;
   AgentQuestionPrompt? _frozenQuestion;
+  ChatModelError? _frozenModelError;
   bool _frozenThinkingExpanded = false;
   Widget? _frozenStreamingBubble;
 
@@ -339,6 +340,7 @@ class AgentChatCardState extends State<AgentChatCard> {
     _frozenMessages = List<AgentMessage>.of(widget.viewModel.messages);
     _frozenStreamingActive = widget.viewModel.isChatStreaming;
     _frozenQuestion = widget.viewModel.activeQuestionPrompt;
+    _frozenModelError = widget.viewModel.lastModelError;
     _frozenThinkingExpanded = widget.viewModel.isThinkingExpanded;
   }
 
@@ -349,6 +351,7 @@ class AgentChatCardState extends State<AgentChatCard> {
     if (_frozenMessages == null) return;
     _frozenMessages = null;
     _frozenQuestion = null;
+    _frozenModelError = null;
     _frozenStreamingBubble = null;
     final backAtBottom = !_followSuspended;
     setState(() {});
@@ -362,6 +365,7 @@ class AgentChatCardState extends State<AgentChatCard> {
     _listDragActive = false;
     _frozenMessages = null;
     _frozenQuestion = null;
+    _frozenModelError = null;
     _frozenStreamingBubble = null;
   }
 
@@ -1037,6 +1041,9 @@ class AgentChatCardState extends State<AgentChatCard> {
     final activePrompt = frozen
         ? _frozenQuestion
         : widget.viewModel.activeQuestionPrompt;
+    final modelError = frozen
+        ? _frozenModelError
+        : widget.viewModel.lastModelError;
     final thinkingExpanded = frozen
         ? _frozenThinkingExpanded
         : widget.viewModel.isThinkingExpanded;
@@ -1078,7 +1085,8 @@ class AgentChatCardState extends State<AgentChatCard> {
       itemCount:
           messages.length +
           (isStreaming ? 1 : 0) +
-          (activePrompt != null ? 1 : 0),
+          (activePrompt != null ? 1 : 0) +
+          (modelError != null ? 1 : 0),
       itemBuilder: (context, index) {
         if (index == messages.length && isStreaming) {
           // 流式增量局部刷新：只重建气泡子树，主工作台与参数面板零重绘；
@@ -1106,6 +1114,16 @@ class AgentChatCardState extends State<AgentChatCard> {
         if (activePrompt != null &&
             index == messages.length + (isStreaming ? 1 : 0)) {
           return InlineAgentQuestionCard(prompt: activePrompt);
+        }
+        if (modelError != null &&
+            index ==
+                messages.length +
+                    (isStreaming ? 1 : 0) +
+                    (activePrompt != null ? 1 : 0)) {
+          return _InlineChatModelErrorCard(
+            error: modelError,
+            onDismiss: widget.viewModel.dismissModelError,
+          );
         }
 
         final message = messages[index];
@@ -1239,6 +1257,86 @@ class _ViewSwitchEntranceState extends State<_ViewSwitchEntrance>
             ),
           );
         },
+      ),
+    );
+  }
+}
+
+class _InlineChatModelErrorCard extends StatelessWidget {
+  const _InlineChatModelErrorCard({
+    required this.error,
+    required this.onDismiss,
+  });
+
+  final ChatModelError error;
+  final VoidCallback onDismiss;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final l10n = context.l10n;
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: 6),
+      padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+      decoration: BoxDecoration(
+        color: colors.error.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: colors.error.withValues(alpha: 0.35)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.error_outline_rounded, size: 17, color: colors.error),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  l10n.chatModelErrorTitle,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: colors.error,
+                  ),
+                ),
+                if (error.modelLabel != null && error.modelLabel!.isNotEmpty) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    error.modelLabel!,
+                    style: TextStyle(fontSize: 10.5, color: colors.textMuted),
+                  ),
+                ],
+                if (error.attemptReasons.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  for (final reason in error.attemptReasons)
+                    Text(
+                      reason,
+                      style: TextStyle(fontSize: 10.5, color: colors.textMuted),
+                    ),
+                ],
+                const SizedBox(height: 4),
+                SelectableText(
+                  error.message,
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    height: 1.35,
+                    color: colors.textPrimary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          IconButton(
+            tooltip: l10n.chatModelErrorDismiss,
+            visualDensity: VisualDensity.compact,
+            constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+            padding: EdgeInsets.zero,
+            icon: const Icon(Icons.close, size: 14),
+            onPressed: onDismiss,
+          ),
+        ],
       ),
     );
   }

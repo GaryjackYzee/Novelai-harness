@@ -1,6 +1,8 @@
 import 'dart:async';
 import '../types.dart';
 
+enum ToolExecutionMode { parallel, sequential }
+
 /// Agent 工具抽象基类
 abstract class AgentTool {
   final String name;
@@ -8,6 +10,7 @@ abstract class AgentTool {
   final String description;
   final Map<String, dynamic> parameters;
   final bool isBuiltin;
+  final ToolExecutionMode executionMode;
 
   /// 是否优先收纳到 CodeMode 精简工具表面（`<secondary_tools>` + `describe_tools` / `run_pipeline`）。
   /// 为 null 时回退到 [isBuiltin]（内置二级工具收纳，用户自定义模板工具默认直出）；
@@ -21,6 +24,7 @@ abstract class AgentTool {
     required this.parameters,
     this.isBuiltin = true,
     this.preferCompactSurface,
+    this.executionMode = ToolExecutionMode.parallel,
   });
 
   /// 该工具在精简工具表面模式下是否应收纳到二级索引

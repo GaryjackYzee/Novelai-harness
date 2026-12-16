@@ -10,6 +10,7 @@ import '../../core/harness/mcp/mcp_models.dart';
 import '../../core/harness/presets/agent_preset.dart';
 import '../../core/harness/skills/skills.dart';
 import '../../core/harness/tools/agent_tool.dart';
+import '../models/mobile_dock_config.dart';
 import '../models/novelai_models.dart';
 import 'image_storage_directory_service.dart';
 import 'secret_store.dart';
@@ -204,6 +205,7 @@ class AppConfig {
   /// 全局 UI 缩放系数 (浏览器式 Ctrl+=/- 整体缩放)，1.0 = 100%；
   /// 由 AppUiZoomController 在 MaterialApp 根节点 Transform 生效
   final double uiZoom;
+  final MobileDockConfig mobileDockConfig;
 
   /// 最大渲染帧率上限（`0` = 不限制，跟随显示器原生刷新率）；
   /// 由 AppFrameRateController 与 AppWidgetsFlutterBinding 协同生效
@@ -390,6 +392,7 @@ class AppConfig {
     this.customDarkBackgroundColor,
     this.localePreference = AppLocalePreference.system,
     this.uiZoom = 1.0,
+    this.mobileDockConfig = const MobileDockConfig(),
     this.maxFrameRate = 0,
     this.enableStreamPreview = true,
     this.enableTagAutocomplete = true,
@@ -479,6 +482,7 @@ class AppConfig {
     bool clearCustomDarkBackgroundColor = false,
     AppLocalePreference? localePreference,
     double? uiZoom,
+    MobileDockConfig? mobileDockConfig,
     int? maxFrameRate,
     bool? enableStreamPreview,
     bool? enableTagAutocomplete,
@@ -572,6 +576,7 @@ class AppConfig {
           : (customDarkBackgroundColor ?? this.customDarkBackgroundColor),
       localePreference: localePreference ?? this.localePreference,
       uiZoom: uiZoom ?? this.uiZoom,
+      mobileDockConfig: mobileDockConfig ?? this.mobileDockConfig,
       maxFrameRate: maxFrameRate ?? this.maxFrameRate,
       enableStreamPreview: enableStreamPreview ?? this.enableStreamPreview,
       enableTagAutocomplete:
@@ -699,6 +704,7 @@ class ConfigService {
       'novelai_custom_dark_background';
   static const String _keyLocalePreference = 'novelai_locale_preference';
   static const String _keyUiZoom = 'novelai_ui_zoom';
+  static const String _keyMobileDockConfig = 'novelai_mobile_dock_config_json';
   static const String _keyMaxFrameRate = 'novelai_max_frame_rate';
   static const String _keyEnableStreamPreview = 'novelai_enable_stream_preview';
   static const String _keyEnableTagAutocomplete =
@@ -923,6 +929,15 @@ class ConfigService {
       prefs.getString(_keyLocalePreference),
     );
     final uiZoom = clampUiZoom(prefs.getDouble(_keyUiZoom) ?? 1.0);
+    Map<String, dynamic>? mobileDockJson;
+    final rawMobileDockJson = prefs.getString(_keyMobileDockConfig);
+    if (rawMobileDockJson != null && rawMobileDockJson.trim().isNotEmpty) {
+      try {
+        final decoded = jsonDecode(rawMobileDockJson);
+        if (decoded is Map<String, dynamic>) mobileDockJson = decoded;
+      } catch (_) {}
+    }
+    final mobileDockConfig = MobileDockConfig.fromJson(mobileDockJson);
     final maxFrameRate = clampMaxFrameRate(
       prefs.getInt(_keyMaxFrameRate) ?? 0,
     );
@@ -1288,6 +1303,7 @@ class ConfigService {
       customDarkBackgroundColor: customDarkBackgroundColor,
       localePreference: localePref,
       uiZoom: uiZoom,
+      mobileDockConfig: mobileDockConfig,
       maxFrameRate: maxFrameRate,
       enableStreamPreview: enableStream,
       enableTagAutocomplete: enableTagAc,
@@ -1443,6 +1459,7 @@ class ConfigService {
       _keyCustomDarkBackground: config.customDarkBackgroundColor,
       _keyLocalePreference: localePreferenceStorage(config.localePreference),
       _keyUiZoom: clampUiZoom(config.uiZoom),
+      _keyMobileDockConfig: jsonEncode(config.mobileDockConfig.toJson()),
       _keyMaxFrameRate: clampMaxFrameRate(config.maxFrameRate),
       _keyEnableStreamPreview: config.enableStreamPreview,
       _keyEnableTagAutocomplete: config.enableTagAutocomplete,

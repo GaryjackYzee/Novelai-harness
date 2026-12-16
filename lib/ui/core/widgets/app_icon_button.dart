@@ -68,6 +68,9 @@ class AppIconButton extends StatefulWidget {
   /// 是否启用按钮交互，默认 true
   final bool enabled;
 
+  /// 是否作为嵌入悬浮胶囊的图标展示。
+  final bool pillEmbedded;
+
   const AppIconButton({
     super.key,
     required this.icon,
@@ -81,6 +84,7 @@ class AppIconButton extends StatefulWidget {
     this.borderColor,
     this.radius = AppRadius.md,
     this.enabled = true,
+    this.pillEmbedded = false,
   });
 
   @override

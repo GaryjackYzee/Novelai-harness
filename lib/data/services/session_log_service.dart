@@ -270,6 +270,28 @@ class SessionLogService implements SessionRecorder {
   /// 会话根目录 (供账本等其他服务复用同一目录)
   String? get baseDirPath => _baseDir?.path;
 
+  /// 清理会话目录中异常中断残留的 .tmp 临时文件。
+  Future<int> cleanupStaleTempFiles({
+    Duration minAge = const Duration(minutes: 5),
+  }) async {
+    final dir = _baseDir;
+    if (dir == null || !dir.existsSync()) return 0;
+    final cutoff = DateTime.now().subtract(minAge);
+    var removed = 0;
+    try {
+      await for (final entity in dir.list(followLinks: false)) {
+        if (entity is! File || !entity.path.endsWith('.tmp')) continue;
+        try {
+          final stat = await entity.stat();
+          if (minAge > Duration.zero && stat.modified.isAfter(cutoff)) continue;
+          await entity.delete();
+          removed++;
+        } catch (_) {}
+      }
+    } catch (_) {}
+    return removed;
+  }
+
   /// 当前活跃会话文件
   File? get currentSessionFile => _currentFile;
 

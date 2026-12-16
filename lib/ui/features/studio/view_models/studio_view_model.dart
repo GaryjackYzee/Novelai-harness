@@ -57,6 +57,7 @@ import '../../../../data/models/skill_package.dart';
 import '../../../../data/repositories/novelai_repository.dart';
 import '../../../../data/services/anlas_calculator.dart';
 import '../../../../data/services/annotation_overlay_renderer.dart';
+import '../../../../data/models/mobile_dock_config.dart';
 import '../../../../data/services/config_service.dart';
 import '../../../../data/services/experience_memory_service.dart';
 import '../../../../data/services/model_settings_memory_service.dart';
@@ -172,6 +173,7 @@ mixin _StudioCore on ChangeNotifier {
   bool _isSyncingPromptLibrary = false;
   String? _promptSyncStage;
   DateTime? _lastPromptSyncAt;
+  List<PromptLibrarySyncHistoryEntry> _promptSyncHistory = const [];
   PromptLibrarySyncResult? _lastPromptSyncResult;
 
   /// 词库条目列表独立通知器：避免工作台打字、对话流或生图进度触发词库全量重建
@@ -261,6 +263,7 @@ mixin _StudioCore on ChangeNotifier {
   final List<String> _memoryEntries = <String>[];
   final Map<String, Set<String>> _memoryEntrySessions = <String, Set<String>>{};
   final List<ChatBranch> _chatBranches = <ChatBranch>[];
+  String? _activeChatBranchId;
   bool _hasUnseenLatest = false;
 
   /// 自适应取色：最近一次已提取主色的图片 id (去重，避免重复 Isolate 提取)
@@ -649,6 +652,8 @@ mixin _StudioCore on ChangeNotifier {
   ThinkingEffort get currentThinkingEffort => _currentThinkingEffort;
 
   AgentQuestionPrompt? get activeQuestionPrompt => _activeQuestionPrompt;
+  ChatModelError? get lastModelError => _chatSession.lastModelError;
+  void dismissModelError() => _chatSession.dismissModelError();
 
   /// 本会话内各模型 (provider/model) 的累计 Token 用量
   Map<String, TokenUsage> get sessionModelUsage =>
@@ -880,6 +885,24 @@ mixin _StudioCore on ChangeNotifier {
       .firstOrNull;
 
   /// 清理 7 天前的内部缓存图片，避免失败回退积累孤儿文件。
+  Future<void> _runStartupStorageHousekeeping({
+    required bool storageDegraded,
+  }) async {
+    final tasks = <Future<Object?>>[
+      if (_sessionLog.isInitialized) _sessionLog.cleanupStaleTempFiles(),
+      if (Platform.isWindows) RtxUpscaleService.cleanupStaleTempDirs(),
+      if (!storageDegraded)
+        _skillPackageService.pruneOrphanedPackages(
+          _config.customSkills
+              .map((skill) => skill.packageId)
+              .whereType<String>()
+              .toSet(),
+        ),
+      if (!storageDegraded) PromptLibraryService.instance.cleanupStaleFiles(),
+    ];
+    await Future.wait(tasks.map((task) => task.catchError((Object _) => null)));
+  }
+
   Future<void> _cleanupStaleCache() async {
     try {
       final docs = await getApplicationDocumentsDirectory();
@@ -1693,6 +1716,11 @@ mixin _StudioCore on ChangeNotifier {
   // ------------- 跨分部方法签名 (由各分部 Mixin 实现) -------------
 
   /// 应用并持久化新配置 (类体实现；各分部可调用)
+  Future<void> updateMobileDockConfig(MobileDockConfig config) async {
+    if (_config.mobileDockConfig == config) return;
+    await updateConfig(_config.copyWith(mobileDockConfig: config));
+  }
+
   Future<void> updateConfig(AppConfig newConfig);
 
   // 图生图 / Vibe 参考 (studio_vm_generation.dart 实现)
@@ -2334,6 +2362,9 @@ class StudioViewModel extends ChangeNotifier
       ..retentionDays = _config.sessionRetentionDays;
     try {
       await _sessionLog.init(baseDir: _sessionLogBaseDir);
+      unawaited(_runStartupStorageHousekeeping(
+        storageDegraded: storageDegraded,
+      ));
       await _usageLedger.init(baseDir: _sessionLog.baseDirPath);
       await _notificationLog.init(baseDir: _sessionLog.baseDirPath);
       final snapshot = await _sessionLog.loadLatestSessionAsync();

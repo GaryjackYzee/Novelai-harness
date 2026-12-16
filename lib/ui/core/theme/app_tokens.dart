@@ -45,6 +45,114 @@ abstract final class AppRadius {
 /// 亮色模式维持 Notion 轻投影；暗色模式下纯黑低透明度阴影在深色表面上
 /// 不可见，因此自动加深阴影不透明度并扩大扩散半径，配合组件自身的
 /// 亮色描边形成「外发光」层级感。
+abstract final class AppGlass {
+  /// 次级悬浮药丸胶囊的毛玻璃模糊半径
+  static const double pillBlurSigma = 18.0;
+
+  /// 主悬浮操作坞的毛玻璃模糊半径
+  static const double dockBlurSigma = 22.0;
+
+  static Color pillFill(Brightness brightness) => switch (brightness) {
+    Brightness.light => const Color(0xD6FFFFFF), // 84% white
+    Brightness.dark => const Color(0xCC222222), // 80% dark
+  };
+
+  static Color dockFill(Brightness brightness) => switch (brightness) {
+    Brightness.light => const Color(0xEBFFFFFF), // 92% white
+    Brightness.dark => const Color(0xE6242424), // 90% dark
+  };
+
+  static Color border(Brightness brightness) => switch (brightness) {
+    Brightness.light => const Color(0x12000000), // 7% black
+    Brightness.dark => const Color(0x1CFFFFFF), // 11% white
+  };
+
+  static List<BoxShadow> pillShadows(Brightness brightness) => switch (brightness) {
+    Brightness.light => const [
+      BoxShadow(
+        color: Color(0x14000000),
+        blurRadius: 16,
+        offset: Offset(0, 4),
+      ),
+      BoxShadow(
+        color: Color(0x0A000000),
+        blurRadius: 2,
+        offset: Offset(0, 1),
+      ),
+    ],
+    Brightness.dark => const [
+      BoxShadow(
+        color: Color(0x5C000000),
+        blurRadius: 16,
+        offset: Offset(0, 4),
+      ),
+    ],
+  };
+
+  static List<BoxShadow> dockShadows(Brightness brightness) => switch (brightness) {
+    Brightness.light => const [
+      BoxShadow(
+        color: Color(0x1C000000),
+        blurRadius: 26,
+        offset: Offset(0, 8),
+      ),
+      BoxShadow(
+        color: Color(0x0D000000),
+        blurRadius: 3,
+        offset: Offset(0, 1),
+      ),
+    ],
+    Brightness.dark => const [
+      BoxShadow(
+        color: Color(0x7A000000),
+        blurRadius: 28,
+        offset: Offset(0, 8),
+      ),
+    ],
+  };
+
+  /// 移动端零实时模糊材质使用的轻量单层阴影 (blurRadius <= 10)
+  static List<BoxShadow> mobilePillShadows(Brightness brightness) =>
+      switch (brightness) {
+        Brightness.light => const [
+          BoxShadow(
+            color: Color(0x14000000),
+            blurRadius: 8,
+            offset: Offset(0, 2),
+          ),
+        ],
+        Brightness.dark => const [
+          BoxShadow(
+            color: Color(0x4D000000),
+            blurRadius: 8,
+            offset: Offset(0, 2),
+          ),
+        ],
+      };
+
+  static List<BoxShadow> mobileDockShadows(Brightness brightness) =>
+      switch (brightness) {
+        Brightness.light => const [
+          BoxShadow(
+            color: Color(0x18000000),
+            blurRadius: 10,
+            offset: Offset(0, 3),
+          ),
+        ],
+        Brightness.dark => const [
+          BoxShadow(
+            color: Color(0x59000000),
+            blurRadius: 10,
+            offset: Offset(0, 3),
+          ),
+        ],
+      };
+}
+
+/// 统一阴影层级 (亮暗自适应)
+///
+/// 亮色模式维持 Notion 轻投影；暗色模式保持克制的深色下沉投影，
+/// 不做外扩发光 (spreadRadius = 0)，层级区分由表面底色与描边承担。
 abstract final class AppShadows {
   /// 卡片微弱浮起 (微质感，适合工作台悬浮操作坞)
   static List<BoxShadow> subtle(

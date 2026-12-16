@@ -29,6 +29,34 @@ class RtxUpscaleService {
   Process? _process;
   bool _running = false;
   bool _cancelled = false;
+  static const String _tempDirPrefix = 'novelai_rtx_';
+
+  static Future<int> cleanupStaleTempDirs({
+    Directory? systemTemp,
+    Duration maxAge = const Duration(hours: 1),
+  }) async {
+    try {
+      final root = systemTemp ?? Directory.systemTemp;
+      if (!await root.exists()) return 0;
+      final cutoff = DateTime.now().subtract(maxAge);
+      var removed = 0;
+      await for (final entity in root.list(followLinks: false)) {
+        if (entity is! Directory) continue;
+        if (!p.basename(entity.path).startsWith(_tempDirPrefix)) continue;
+        try {
+          final stat = await entity.stat();
+          if (maxAge > Duration.zero && stat.modified.isAfter(cutoff)) {
+            continue;
+          }
+          await entity.delete(recursive: true);
+          removed++;
+        } catch (_) {}
+      }
+      return removed;
+    } catch (_) {
+      return 0;
+    }
+  }
 
   void cancel() {
     if (!_running) return;
@@ -59,6 +87,7 @@ class RtxUpscaleService {
     }
     _running = true;
     _cancelled = false;
+    unawaited(cleanupStaleTempDirs());
     Directory? temp;
     try {
       if (!await File(_executablePath).exists()) {
@@ -67,7 +96,7 @@ class RtxUpscaleService {
         );
       }
       _checkCancelled();
-      temp = await Directory.systemTemp.createTemp('novelai_rtx_');
+      temp = await Directory.systemTemp.createTemp(_tempDirPrefix);
       final input = File(p.join(temp.path, 'input.png'));
       final output = File(p.join(temp.path, 'output.png'));
       await input.writeAsBytes(bytes, flush: true);
@@ -110,7 +139,11 @@ class RtxUpscaleService {
     } finally {
       _process = null;
       _running = false;
-      if (temp != null) await temp.delete(recursive: true);
+      if (temp != null) {
+        try {
+          await temp.delete(recursive: true);
+        } catch (_) {}
+      }
     }
   }
 }

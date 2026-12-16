@@ -84,9 +84,14 @@ class _EditService extends ImageEditService {
     required String modelId,
     required String prompt,
     required Uint8List imageBytes,
+    LlmProtocol protocol = LlmProtocol.openAiChat,
     String aspectRatio = '',
     String imageResolution = '',
-    Duration timeout = const Duration(seconds: 240),
+    AiImageEditTask task = AiImageEditTask.edit,
+    bool transparentBackground = false,
+    String thinkingLevel = '',
+    String? previousInteractionId,
+    Duration timeout = const Duration(seconds: 300),
   }) async => ImageEditResult(imageBytes: result);
 }
 

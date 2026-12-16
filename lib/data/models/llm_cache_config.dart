@@ -5,7 +5,7 @@ enum LlmCacheMode { auto, off, openai, anthropic }
 enum LlmCacheRetention { short, long }
 
 /// 对齐 pi 的可选 session-affinity 格式，未知中转站默认不注入。
-enum LlmCacheAffinity { off, openai, openrouter }
+enum LlmCacheAffinity { off, openai, openrouter, disabled }
 
 class LlmCacheConfig {
   final LlmCacheMode mode;

@@ -31,7 +31,7 @@ const _aiEditAspectRatios = [
   '21:9',
 ];
 
-const _aiEditResolutions = ['', '1K', '2K', '4K'];
+const _aiEditResolutions = ['', '1K', '2K', '4K', '8K'];
 
 /// 侧边栏页面三：局部修复与焦点特写配置页 (Notion 极简风格)
 class InpaintPage extends StatefulWidget {
@@ -158,7 +158,7 @@ class _InpaintPageState extends State<InpaintPage> {
                       const SizedBox(height: AppSpacing.lg),
                     ],
                     if (isAiEdit) ...[
-                      _buildAiEditCard(context, vm.imageEditModelInfo),
+                      _buildAiEditCard(context, vm, vm.imageEditModelInfo),
                       const SizedBox(height: AppSpacing.lg),
                     ],
                   ],
@@ -217,6 +217,48 @@ class _InpaintPageState extends State<InpaintPage> {
                       ),
                     ),
                   ],
+                ),
+                const SizedBox(height: AppSpacing.md),
+                SectionHeader(l10n.inpaintAiEditTask),
+                const SizedBox(height: AppSpacing.sm),
+                AppDropdown<AiImageEditTask>.simple(
+                  value: inpaint.aiEditTask,
+                  items: AiImageEditTask.values,
+                  labelOf: (task) => switch (task) {
+                    AiImageEditTask.edit => l10n.inpaintAiEditTaskEdit,
+                    AiImageEditTask.upscale => l10n.inpaintAiEditTaskUpscale,
+                    AiImageEditTask.decompose => l10n.inpaintAiEditTaskDecompose,
+                    AiImageEditTask.svgLayering =>
+                      l10n.inpaintAiEditTaskSvgLayering,
+                  },
+                  iconOf: (_) => Icons.auto_awesome_motion_outlined,
+                  onChanged: vm.setInpaintAiEditTask,
+                ),
+                const SizedBox(height: AppSpacing.md),
+                SwitchListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  value: inpaint.aiEditTransparentBackground &&
+                      inpaint.aiEditTask != AiImageEditTask.decompose &&
+                      inpaint.aiEditTask != AiImageEditTask.upscale,
+                  onChanged:
+                      inpaint.aiEditTask == AiImageEditTask.decompose ||
+                              inpaint.aiEditTask == AiImageEditTask.upscale
+                          ? null
+                          : vm.setInpaintAiEditTransparentBackground,
+                  title: Text(l10n.inpaintAiEditTransparentBackground),
+                ),
+                const SizedBox(height: AppSpacing.md),
+                SectionHeader(l10n.inpaintAiEditThinkingLevel),
+                const SizedBox(height: AppSpacing.sm),
+                AppDropdown<String>.simple(
+                  value: inpaint.aiEditThinkingLevel,
+                  items: const ['', 'minimal', 'medium', 'high'],
+                  labelOf: (level) => level.isEmpty
+                      ? l10n.inpaintAiEditDefaultThinking
+                      : level,
+                  iconOf: (_) => Icons.psychology_alt_outlined,
+                  onChanged: vm.setInpaintAiEditThinkingLevel,
                 ),
                 const SizedBox(height: AppSpacing.lg),
               ],
@@ -402,7 +444,8 @@ class _InpaintPageState extends State<InpaintPage> {
   /// AI 整图编辑绘图模型信息卡 (未配置时给出引导提示)
   Widget _buildAiEditCard(
     BuildContext context,
-    ({String providerName, String modelName, String modelId})? info,
+    StudioViewModel vm,
+    ({String providerId, String providerName, String modelName, String modelId})? info,
   ) {
     final colors = context.colors;
     final l10n = context.l10n;
@@ -447,7 +490,28 @@ class _InpaintPageState extends State<InpaintPage> {
               label: l10n.inpaintProvider,
               value: info.providerName,
             ),
-            AppKeyValueRow(label: l10n.inpaintModel, value: info.modelName),
+            if (vm.imageEditModelOptions.isNotEmpty)
+              AppDropdown<String>.simple(
+                value: '${info.providerId}\u0000${info.modelId}',
+                items: vm.imageEditModelOptions
+                    .map((option) => option.value)
+                    .toList(growable: false),
+                labelOf: (value) => vm.imageEditModelOptions
+                    .firstWhere(
+                      (option) => option.value == value,
+                      orElse: () => (
+                        value: value,
+                        label: info.modelName,
+                      ),
+                    )
+                    .label,
+                onChanged: vm.setImageEditModel,
+              )
+            else
+              AppKeyValueRow(
+                label: l10n.inpaintModel,
+                value: info.modelName,
+              ),
             Padding(
               padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
               child: Text(

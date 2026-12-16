@@ -1,6 +1,20 @@
 part of '../studio_view_model.dart';
 
 /// 会话列表与导航代次；避免切换会话的迟到回调覆盖新一轮导航。
+class ChatModelError {
+  const ChatModelError({
+    required this.message,
+    required this.modelLabel,
+    required this.attemptReasons,
+    required this.occurredAt,
+  });
+
+  final String message;
+  final String? modelLabel;
+  final List<String> attemptReasons;
+  final DateTime occurredAt;
+}
+
 class ChatSessionController {
   ChatSessionController(this._host);
 
@@ -14,6 +28,15 @@ class ChatSessionController {
   StreamSubscription<HarnessEvent>? chatSubscription;
   final StreamingTextController streamingText = StreamingTextController();
   Completer<void>? chatCompletion;
+  ChatModelError? _lastModelError;
+
+  ChatModelError? get lastModelError => _lastModelError;
+
+  void dismissModelError() {
+    if (_lastModelError == null) return;
+    _lastModelError = null;
+    _host._notifyNow();
+  }
 
   List<SessionInfo> get sessions => List.unmodifiable(_sessions);
 
@@ -127,6 +150,7 @@ class ChatSessionController {
 
   Future<void> switchSession(String sessionId) async {
     final epoch = beginNavigation();
+    _host._activeChatBranchId = null;
     if (_host._isChatStreaming) await _host.abortChat();
     _host._harness.memoryChanged();
     await _host._sessionLog.flush();
@@ -167,6 +191,7 @@ class ChatSessionController {
 
   Future<void> createNewSession({String? title}) async {
     final epoch = beginNavigation();
+    _host._activeChatBranchId = null;
     if (_host._isChatStreaming) await _host.abortChat();
     _host._harness.memoryChanged();
     if (!isCurrent(epoch)) return;
@@ -186,6 +211,9 @@ class ChatSessionController {
   Future<void> deleteSessions(Iterable<String> sessionIds) async {
     final ids = sessionIds.toSet();
     if (ids.isEmpty) return;
+    if (ids.contains(_host._activeChatBranchId)) {
+      _host._activeChatBranchId = null;
+    }
     invalidate();
     final isCurrent = ids.contains(_host.currentSessionId);
     if (isCurrent && _host._isChatStreaming) await _host.abortChat();
@@ -242,6 +270,7 @@ class ChatSessionController {
     }
     _host._harness.setMessages(messages);
     await _host._sessionLog.replaceCurrentSessionMessages(messages);
+    _host._activeChatBranchId = branch.id;
     _host._chatComposer.restoreState = null;
     _recomputeSessionUsage();
     _host._statusMessage = _host.vmL10n.vmBranchRestored(branch.label);
@@ -303,10 +332,14 @@ class ChatSessionController {
           createdAt: DateTime.now(),
           messages: snapshot,
           filePath: branchPath,
+          parentBranchId: _host._activeChatBranchId,
         ),
       );
         if (_host._chatBranches.length > 20) {
           final removed = _host._chatBranches.removeLast();
+          if (_host._activeChatBranchId == removed.id) {
+            _host._activeChatBranchId = null;
+          }
           await _host._sessionLog.deleteBranchFile(removed.filePath);
         }
         await _host._configService.saveChatBranches(
@@ -391,6 +424,7 @@ class ChatSessionController {
 
     // 2. 正常 Agent 对话循环 (发出前记录参数快照，供回溯时回滚)
     _host._isChatStreaming = true;
+    _lastModelError = null;
     streamingText.reset();
     _host._errorMessage = null;
     _host._paramJournal.record(_host._params);
@@ -398,6 +432,7 @@ class ChatSessionController {
 
     final completer = Completer<void>();
     chatCompletion = completer;
+    final attemptReasons = <String>[];
 
     try {
       final characterContext = resolveLibraryCharactersForMessage(
@@ -435,6 +470,10 @@ class ChatSessionController {
             // 上一轮消息已定稿入列，消息列表结构变化需全局通知
             _host._notifyNow();
           } else if (event is RetryEvent) {
+            final reason = event.reason.trim();
+            if (reason.isNotEmpty) {
+              attemptReasons.add('#${event.attempt}: $reason');
+            }
             // 瞬态错误自动重试：在流式气泡顶部提示用户，等待退避后重发
             // (低频但即时可见，局部立即刷新)
             streamingText.setNotice(
@@ -459,8 +498,21 @@ class ChatSessionController {
           } else if (event is ToolResultEvent) {
             _host._notifyNow();
           } else if (event is ErrorEvent) {
+            final localized = localizeHarnessError(_host.vmL10n, event);
+            final providerLabel = _host._harness.providerLabel?.trim();
+            final modelId = _host._harness.provider?.modelId.trim();
+            _lastModelError = ChatModelError(
+              message: localized,
+              modelLabel: providerLabel == null || providerLabel.isEmpty
+                  ? modelId
+                  : (modelId == null || modelId.isEmpty
+                      ? providerLabel
+                      : '$providerLabel / $modelId'),
+              attemptReasons: List<String>.unmodifiable(attemptReasons),
+              occurredAt: DateTime.now(),
+            );
             _host.reportError(
-              localizeHarnessError(_host.vmL10n, event),
+              localized,
               source: AppNoticeSource.agent,
               notify: false,
             );

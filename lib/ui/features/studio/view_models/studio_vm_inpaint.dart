@@ -16,6 +16,39 @@ class _InpaintMaskSnapshot {
 /// 局部修复 / 焦点特写状态管理 Mixin
 mixin _StudioInpaintMixin on _StudioCore {
   static const int _maxMaskHistory = 50;
+  String? _aiEditInteractionId;
+  NaiGeneratedImage? _inpaintBeforeImage;
+
+  List<({String value, String label})> get imageEditModelOptions {
+    final options = <({String value, String label})>[];
+    for (final provider in _config.llmProviders) {
+      for (final model in provider.models) {
+        if (!model.isImageModel) continue;
+        options.add((
+          value: '${provider.id}\u0000${model.id}',
+          label: '${provider.name} / ${model.name}',
+        ));
+      }
+    }
+    return options;
+  }
+
+  Future<void> setImageEditModel(String value) async {
+    final parts = value.split('\u0000');
+    if (parts.length != 2) return;
+    final providerId = parts[0];
+    final modelId = parts[1];
+    if (_config.imageEditProviderId == providerId &&
+        _config.imageEditModelId == modelId) {
+      return;
+    }
+    await updateConfig(
+      _config.copyWith(
+        imageEditProviderId: providerId,
+        imageEditModelId: modelId,
+      ),
+    );
+  }
 
   InpaintParams get inpaintParams => _inpaintParams;
   bool get isExecutingInpaint => _isExecutingInpaint;
@@ -57,12 +90,13 @@ mixin _StudioInpaintMixin on _StudioCore {
   }
 
   /// AI 整图编辑的绘图模型信息 (未配置时返回 null，修复页信息卡展示用)
-  ({String providerName, String modelName, String modelId})?
+  ({String providerId, String providerName, String modelName, String modelId})?
   get imageEditModelInfo {
     final provider = _config.imageEditProvider;
     if (provider == null) return null;
     final model = _config.imageEditModel;
     return (
+      providerId: provider.id,
       providerName: provider.name,
       modelName: model?.name ?? _config.imageEditModelId,
       modelId: _config.imageEditModelId,
@@ -71,6 +105,8 @@ mixin _StudioInpaintMixin on _StudioCore {
 
   /// 修复执行中的中间帧预览 (仅修复画板展示，完成后清空)
   Uint8List? get inpaintPreviewBytes => _inpaintPreviewBytes;
+
+  NaiGeneratedImage? get inpaintBeforeImage => _inpaintBeforeImage;
 
   NaiGeneratedImage? get inpaintSourceImage =>
       _inpaintSourceImage ??
@@ -128,7 +164,14 @@ mixin _StudioInpaintMixin on _StudioCore {
 
   void setInpaintMode(InpaintMode mode) {
     if (_inpaintParams.mode == mode) return;
+    _inpaintBeforeImage = null;
     updateInpaintParams(_inpaintParams.copyWith(mode: mode));
+  }
+
+  void clearInpaintComparison() {
+    if (_inpaintBeforeImage == null) return;
+    _inpaintBeforeImage = null;
+    notifyListeners();
   }
 
   void setInpaintTool(InpaintTool tool) {
@@ -270,6 +313,26 @@ mixin _StudioInpaintMixin on _StudioCore {
     updateInpaintParams(_inpaintParams.copyWith(aiEditAspectRatio: ratio));
   }
 
+  void setInpaintAiEditTask(AiImageEditTask task) {
+    if (_inpaintParams.aiEditTask == task) return;
+    if (task != AiImageEditTask.edit) _aiEditInteractionId = null;
+    updateInpaintParams(_inpaintParams.copyWith(aiEditTask: task));
+  }
+
+  void setInpaintAiEditTransparentBackground(bool enabled) {
+    if (_inpaintParams.aiEditTransparentBackground == enabled) return;
+    updateInpaintParams(
+      _inpaintParams.copyWith(aiEditTransparentBackground: enabled),
+    );
+  }
+
+  void setInpaintAiEditThinkingLevel(String level) {
+    if (_inpaintParams.aiEditThinkingLevel == level) return;
+    updateInpaintParams(
+      _inpaintParams.copyWith(aiEditThinkingLevel: level),
+    );
+  }
+
   /// AI 整图编辑生图分辨率 (空 = 默认)
   void setInpaintAiEditResolution(String resolution) {
     if (_inpaintParams.aiEditResolution == resolution) return;
@@ -277,6 +340,8 @@ mixin _StudioInpaintMixin on _StudioCore {
   }
 
   void setInpaintSourceImage(NaiGeneratedImage? img) {
+    _aiEditInteractionId = null;
+    _inpaintBeforeImage = null;
     _inpaintSourceImage = img;
     notifyListeners();
   }
@@ -352,6 +417,7 @@ mixin _StudioInpaintMixin on _StudioCore {
       return;
     }
 
+    _inpaintBeforeImage = target;
     _isExecutingInpaint = true;
     _errorMessage = null;
     _inpaintPreviewBytes = null;
@@ -477,6 +543,7 @@ mixin _StudioInpaintMixin on _StudioCore {
     _errorMessage = null;
     _statusMessage = vmL10n.vmAiEditRunning;
     notifyListeners();
+    _inpaintBeforeImage = target;
 
     try {
       final sourceBytes = await ensureImageLoaded(target);
@@ -498,6 +565,11 @@ mixin _StudioInpaintMixin on _StudioCore {
         generationParams: _params,
         aspectRatio: _inpaintParams.aiEditAspectRatio,
         imageResolution: _inpaintParams.aiEditResolution,
+        task: _inpaintParams.aiEditTask,
+        transparentBackground: _inpaintParams.aiEditTransparentBackground,
+        thinkingLevel: _inpaintParams.aiEditThinkingLevel,
+        previousInteractionId: _aiEditInteractionId,
+        onInteractionId: (id) => _aiEditInteractionId = id,
         saveDir: config.saveDirectory,
         enablePersistence: config.enableImagePersistence,
         maxImages: config.maxPersistentImages,

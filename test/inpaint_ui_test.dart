@@ -498,9 +498,9 @@ void main() {
 
       expect(find.text('生图比例'), findsOneWidget);
       expect(find.text('生图分辨率'), findsOneWidget);
-      expect(find.byType(AppDropdown<String>), findsNWidgets(2));
+      expect(find.byType(AppDropdown<String>), findsNWidgets(3));
       expect(find.text('跟随原图'), findsOneWidget);
-      expect(find.text('默认'), findsOneWidget);
+      expect(find.text('默认'), findsNWidgets(2));
 
       // 测试修改分辨率
       viewModel.setInpaintAiEditResolution('2K');

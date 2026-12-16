@@ -445,6 +445,8 @@ mixin _StudioHarnessMixin on _StudioCore {
         // 思考参数格式 (对齐 pi thinkingFormat 兼容矩阵，中转站可手动指定)
         thinkingParamFormat: activeLlm.thinkingParamFormat.id,
         cacheConfig: activeModel.cacheConfig,
+        providerLabel: activeLlm.name.isNotEmpty ? activeLlm.name : activeLlm.id,
+        supportsVision: activeModel.isMultimodal,
         promptToolUse: activeLlm.promptToolUse,
         streaming: activeLlm.streaming,
       );
@@ -507,6 +509,10 @@ mixin _StudioHarnessMixin on _StudioCore {
         thinkingEffort: compactionEffort?.id,
         thinkingParamFormat: summaryProvider.thinkingParamFormat.id,
         cacheConfig: summaryModel.cacheConfig,
+        providerLabel: summaryProvider.name.isNotEmpty
+            ? summaryProvider.name
+            : summaryProvider.id,
+        supportsVision: summaryModel.isMultimodal,
         promptToolUse: summaryProvider.promptToolUse,
         streaming: summaryProvider.streaming,
       );

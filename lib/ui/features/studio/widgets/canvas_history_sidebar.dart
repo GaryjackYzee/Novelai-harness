@@ -67,6 +67,7 @@ class CanvasHistorySidebar extends StatelessWidget {
                     if (showGeneratingThumb) {
                       if (adjustedIndex == 0) {
                         return _GeneratingHistoryThumb(
+                          key: const ValueKey<String>('__generating__'),
                           viewModel: viewModel,
                           stream: stream,
                         );
@@ -79,6 +80,7 @@ class CanvasHistorySidebar extends StatelessWidget {
                               selectedImage?.id == item.id
                         : selectedImage?.id == item.id;
                     return _ImageHistoryThumb(
+                      key: ValueKey<String>(item.id),
                       viewModel: viewModel,
                       stream: stream,
                       item: item,
@@ -182,6 +184,7 @@ class _ImageHistoryThumb extends StatelessWidget {
   final bool scrollToStream;
 
   const _ImageHistoryThumb({
+    super.key,
     required this.viewModel,
     required this.stream,
     required this.item,
@@ -229,6 +232,7 @@ class _GeneratingHistoryThumb extends StatelessWidget {
   final CanvasStreamController stream;
 
   const _GeneratingHistoryThumb({
+    super.key,
     required this.viewModel,
     required this.stream,
   });

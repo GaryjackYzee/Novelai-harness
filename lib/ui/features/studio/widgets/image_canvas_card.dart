@@ -23,12 +23,16 @@ class ImageCanvasCard extends StatefulWidget {
   final StudioViewModel viewModel;
   final bool compact;
   final VoidCallback? onSentToInpaint;
+  final StudioSidebarTab activeComposerTab;
+  final ValueChanged<StudioSidebarTab?>? onOpenComposer;
 
   const ImageCanvasCard({
     super.key,
     required this.viewModel,
     this.compact = false,
     this.onSentToInpaint,
+    this.activeComposerTab = StudioSidebarTab.prompts,
+    this.onOpenComposer,
   });
 
   @override
@@ -52,6 +56,7 @@ class _ImageCanvasCardState extends State<ImageCanvasCard>
   late final AnimationController _buttonController;
   late final CurvedAnimation _historyCurve;
   late final CurvedAnimation _buttonCurve;
+  late final Listenable _buttonRevealListenable;
 
   @override
   void initState() {
@@ -85,6 +90,10 @@ class _ImageCanvasCardState extends State<ImageCanvasCard>
       curve: AppMotionCurves.smoothOut,
       reverseCurve: AppMotionCurves.closeEase,
     );
+    _buttonRevealListenable = Listenable.merge([
+      _buttonController,
+      _historyController,
+    ]);
 
     widget.viewModel.addListener(_onViewModelChanged);
   }
@@ -389,28 +398,13 @@ class _ImageCanvasCardState extends State<ImageCanvasCard>
                                     constraints: const BoxConstraints(
                                       maxWidth: 620,
                                     ),
-                                    child: Row(
-                                      mainAxisAlignment: selectedImage != null
-                                          ? MainAxisAlignment.center
-                                          : MainAxisAlignment.end,
-                                      children: [
-                                        if (selectedImage != null) ...[
-                                          Expanded(
-                                            child: MobileCanvasActionBar(
-                                              image: selectedImage,
-                                              viewModel: viewModel,
-                                              onInpaintPressed:
-                                                  widget.onSentToInpaint,
-                                            ),
-                                          ),
-                                          const SizedBox(width: 8),
-                                        ],
-                                        CanvasQuickGenerateButton(
-                                          viewModel: viewModel,
-                                          compact: true,
-                                          iconOnly: selectedImage != null,
-                                        ),
-                                      ],
+                                    child: MobileStudioFloatingDock(
+                                      viewModel: viewModel,
+                                      selectedImage: selectedImage,
+                                      activeComposerTab:
+                                          widget.activeComposerTab,
+                                      onOpenComposer: widget.onOpenComposer,
+                                      onInpaintPressed: widget.onSentToInpaint,
                                     ),
                                   ),
                                 ),
@@ -542,10 +536,7 @@ class _ImageCanvasCardState extends State<ImageCanvasCard>
                 top: 14,
                 right: 14,
                 child: AnimatedBuilder(
-                  animation: Listenable.merge([
-                    _buttonController,
-                    _historyController,
-                  ]),
+                  animation: _buttonRevealListenable,
                   builder: (context, innerChild) {
                     final canReveal =
                         showButton &&

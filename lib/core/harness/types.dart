@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:typed_data';
+import 'providers/cache_stats.dart';
 
 /// Pi 用量口径：input 仅含未缓存输入，缓存读写独立计数。
 class TokenUsage {
@@ -101,6 +102,83 @@ class TokenUsage {
   }
 }
 
+class SessionCacheHealth {
+  final int activeTurns;
+  final int activeTotalInput;
+  final int activeCacheRead;
+  final int midSessionResets;
+  final int missedTokens;
+  final int missCount;
+  final CacheMissCause? lastMissCause;
+
+  const SessionCacheHealth({
+    this.activeTurns = 0,
+    this.activeTotalInput = 0,
+    this.activeCacheRead = 0,
+    this.midSessionResets = 0,
+    this.missedTokens = 0,
+    this.missCount = 0,
+    this.lastMissCause,
+  });
+
+  String? get lastMissReason => lastMissCause?.label;
+
+  double? get activeHitRate =>
+      activeTotalInput > 0 ? activeCacheRead / activeTotalInput : null;
+
+  static SessionCacheHealth analyze(
+    List<AgentMessage> messages, {
+    Duration idleThreshold = const Duration(minutes: 5),
+    Set<String> compactionBoundaryIds = const {},
+  }) {
+    var activeTurns = 0;
+    var activeTotalInput = 0;
+    var activeCacheRead = 0;
+    var midSessionResets = 0;
+
+    DateTime? prevTime;
+    String? prevKey;
+
+    for (final m in messages) {
+      if (m.role != AgentRole.assistant) continue;
+      final u = m.usage;
+      if (u == null || u.totalInput <= 0 || !u.cacheReadReported) continue;
+
+      final key = m.providerModelKey;
+      if (prevTime != null) {
+        final gap = m.createdAt.difference(prevTime);
+        final sameModel = prevKey == null || key == null || prevKey == key;
+        if (!gap.isNegative && gap <= idleThreshold && sameModel) {
+          activeTurns++;
+          activeTotalInput += u.totalInput;
+          activeCacheRead += u.cacheRead;
+          if (u.cacheRead == 0) {
+            midSessionResets++;
+          }
+        }
+      }
+      prevTime = m.createdAt;
+      prevKey = key;
+    }
+
+    final waste = analyzeSessionCacheMisses(
+      messages,
+      compactionBoundaryIds: compactionBoundaryIds,
+      shortCacheTtlMs: idleThreshold.inMilliseconds,
+    );
+
+    return SessionCacheHealth(
+      activeTurns: activeTurns,
+      activeTotalInput: activeTotalInput,
+      activeCacheRead: activeCacheRead,
+      midSessionResets: midSessionResets,
+      missedTokens: waste.totalMissedTokens,
+      missCount: waste.missCount,
+      lastMissCause: waste.lastMissCause,
+    );
+  }
+}
+
 /// 对话角色
 enum AgentRole {
   system('system'),
@@ -152,6 +230,8 @@ class AgentMessageImage {
   );
 
   const AgentMessageImage({required this.base64, this.mimeType = 'image/png'});
+
+  bool get hasImage => base64.isNotEmpty;
 
   /// 解码后的二进制字节（惰性只读缓存）
   Uint8List get bytes {
@@ -385,6 +465,25 @@ class ToolResult {
   });
 }
 
+class MidConversationToolSpec {
+  final String name;
+  final String description;
+  final Map<String, dynamic> parameters;
+
+  const MidConversationToolSpec({
+    required this.name,
+    required this.description,
+    required this.parameters,
+  });
+
+  Map<String, dynamic> toInteractionsJson() => {
+    'type': 'function',
+    'name': name,
+    'description': description,
+    'parameters': parameters,
+  };
+}
+
 /// 对话单条消息
 class AgentMessage {
   final String id;
@@ -403,6 +502,8 @@ class AgentMessage {
   final TokenUsage? usage; // 本条 assistant 消息的 Token 用量
   final String? provider; // 产生本条消息的供应商标识 (仅 assistant)
   final String? model; // 产生本条消息的模型 ID (仅 assistant)
+  final List<MidConversationToolSpec> addedTools;
+  final List<String> removedToolNames;
 
   /// 工具结果附带的图片 (base64，仅 role == tool，不落盘会话记录)
   final String? imageBase64;
@@ -436,6 +537,40 @@ class AgentMessage {
   }
 
   /// "provider/model" 聚合键 (用量统计用)
+  /// 剥离跨模型/跨供应商的推理元数据，保留消息内容、工具与图片状态。
+  AgentMessage withoutReasoningMetadata() {
+    final cleanedCalls = toolCalls
+        ?.map((tc) => ToolCall(id: tc.id, name: tc.name, arguments: tc.arguments))
+        .toList();
+    final copy = AgentMessage(
+      id: id,
+      role: role,
+      content: content,
+      thoughts: '',
+      thoughtSignature: null,
+      reasoningRecords: const [],
+      replyNumber: replyNumber,
+      toolCalls: cleanedCalls,
+      toolCallId: toolCallId,
+      toolName: toolName,
+      isError: isError,
+      usage: usage,
+      provider: provider,
+      model: model,
+      addedTools: addedTools,
+      removedToolNames: removedToolNames,
+      imageBase64: imageBase64,
+      imageMimeType: imageMimeType,
+      images: images,
+      llmContext: llmContext,
+      imageEpoch: imageEpoch,
+      isStreaming: isStreaming,
+      createdAt: createdAt,
+    );
+    copy._imageBytes = _imageBytes;
+    return copy;
+  }
+
   String? get providerModelKey =>
       (provider == null || provider!.isEmpty || model == null || model!.isEmpty)
       ? null
@@ -456,6 +591,8 @@ class AgentMessage {
     this.usage,
     this.provider,
     this.model,
+    this.addedTools = const [],
+    this.removedToolNames = const [],
     this.imageBase64,
     this.imageMimeType = 'image/png',
     this.images = const [],
@@ -480,6 +617,8 @@ class AgentMessage {
     TokenUsage? usage,
     String? provider,
     String? model,
+    List<MidConversationToolSpec>? addedTools,
+    List<String>? removedToolNames,
     bool? isStreaming,
     DateTime? createdAt,
     String? imageBase64,
@@ -504,6 +643,8 @@ class AgentMessage {
       usage: usage ?? this.usage,
       provider: provider ?? this.provider,
       model: model ?? this.model,
+      addedTools: addedTools ?? this.addedTools,
+      removedToolNames: removedToolNames ?? this.removedToolNames,
       imageBase64: nextImageBase64,
       imageMimeType: imageMimeType ?? this.imageMimeType,
       images: images ?? this.images,
@@ -519,6 +660,9 @@ class AgentMessage {
   }
 
   /// 是否携带供视觉模型查看的图片数据 (用户附件或工具结果附带)
+  bool get isUserSystemInstruction =>
+      role == AgentRole.system && id.startsWith('sys_user_');
+
   bool get hasVisionImages =>
       (role == AgentRole.user && images.isNotEmpty) ||
       (role == AgentRole.tool &&
@@ -625,6 +769,12 @@ class ToolCallEvent extends HarnessEvent {
   ToolCallEvent(this.toolCall);
 }
 
+/// 模型输出因达到最大 Token 上限被截断。
+class ResponseTruncatedEvent extends HarnessEvent {
+  final String reason;
+  const ResponseTruncatedEvent(this.reason);
+}
+
 class ToolResultEvent extends HarnessEvent {
   final ToolResult result;
   ToolResultEvent(this.result);
@@ -660,7 +810,16 @@ class ErrorEvent extends HarnessEvent {
   /// true 时 Harness 会指数退避自动重试，false 则直接终止本轮对话。
   final bool transient;
 
-  const ErrorEvent(this.error, {this.transient = false, this.code});
+  final Duration? retryAfter;
+  final bool? serverShouldRetry;
+
+  const ErrorEvent(
+    this.error, {
+    this.transient = false,
+    this.code,
+    this.retryAfter,
+    this.serverShouldRetry,
+  });
 }
 
 /// 一轮流式请求失败后的自动重试通知 (退避等待前发出)
