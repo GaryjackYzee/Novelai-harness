@@ -105,15 +105,18 @@ List<AgentMessage> transformMessagesForTarget(
           pendingToolCalls.addAll(calls);
         }
       case AgentRole.tool:
-        pass2.add(m);
-        if (pendingToolCalls.isNotEmpty) {
-          final callId = m.toolCallId;
-          if (callId != null && callId.isNotEmpty) {
-            pendingToolCalls.removeWhere((c) => c.id == callId);
-          } else {
-            pendingToolCalls.removeAt(0);
-          }
+        final callId = m.toolCallId;
+        final hasMatchingCall = callId != null &&
+            callId.isNotEmpty &&
+            pendingToolCalls.any((c) => c.id == callId);
+        if (!hasMatchingCall) {
+          // 上下文窗口截断、回溯或中断后可能留下没有对应
+          // assistant.tool_calls 的孤儿 tool 消息；OpenAI/Anthropic
+          // 会因此拒绝整次请求，直接丢弃该孤儿结果。
+          continue;
         }
+        pass2.add(m);
+        pendingToolCalls.removeWhere((c) => c.id == callId);
         if (pendingToolCalls.isEmpty) {
           flushHeldSystemMessages();
         }
@@ -129,6 +132,7 @@ List<AgentMessage> transformMessagesForTarget(
         pass2.add(m);
     }
   }
+  flushOrphanToolCalls();
   flushHeldSystemMessages();
 
   if (allowImagesInErrorToolResult || !supportsVision) {

@@ -7,6 +7,7 @@ import 'package:http/testing.dart';
 import 'package:novelai_harness/core/harness/agent_harness.dart';
 import 'package:novelai_harness/core/harness/presets/agent_preset.dart';
 import 'package:novelai_harness/core/harness/providers/google_interactions_provider.dart';
+import 'package:novelai_harness/core/harness/providers/message_transformer.dart';
 import 'package:novelai_harness/core/harness/providers/openai_provider.dart';
 import 'package:novelai_harness/core/harness/providers/provider_http_transport.dart';
 import 'package:novelai_harness/core/harness/tools/agent_tool.dart';
@@ -1259,6 +1260,67 @@ void main() {
       expect(_contents(events).join(), '假流式完整回复');
     });
   });
+  group('message transformer tool repair', () {
+    test('丢弃没有前置 tool_calls 的孤儿 tool 消息', () {
+      final out = transformMessagesForTarget(
+        [
+          AgentMessage(
+            id: 'u1',
+            role: AgentRole.user,
+            content: 'continue',
+          ),
+          AgentMessage(
+            id: 't1',
+            role: AgentRole.tool,
+            content: 'orphan result',
+            toolCallId: 'missing_call',
+            toolName: 'lookup',
+          ),
+        ],
+        targetProvider: 'deepseek',
+        targetModel: 'deepseek-flash',
+        supportsVision: false,
+        allowImagesInErrorToolResult: true,
+      );
+
+      expect(out.map((m) => m.role), [AgentRole.user]);
+    });
+
+    test('保留有效工具结果并在缺失结果时补齐合成结果', () {
+      final out = transformMessagesForTarget(
+        [
+          AgentMessage(
+            id: 'u1',
+            role: AgentRole.user,
+            content: 'run',
+          ),
+          AgentMessage(
+            id: 'a1',
+            role: AgentRole.assistant,
+            content: '',
+            toolCalls: const [
+              ToolCall(id: 'call_1', name: 'lookup', arguments: {}),
+            ],
+          ),
+          AgentMessage(
+            id: 'u2',
+            role: AgentRole.user,
+            content: 'next',
+          ),
+        ],
+        targetProvider: 'deepseek',
+        targetModel: 'deepseek-flash',
+        supportsVision: false,
+        allowImagesInErrorToolResult: true,
+      );
+
+      final tools = out.where((m) => m.role == AgentRole.tool).toList();
+      expect(tools, hasLength(1));
+      expect(tools.single.toolCallId, 'call_1');
+      expect(tools.single.content, 'No result provided');
+    });
+  });
+
 }
 
 
